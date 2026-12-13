@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
+    "types": ["node"],
     "esModuleInterop": true,
     "verbatimModuleSyntax": true
   },
@@ -11,6 +12,7 @@
     "*.ts",
     "enums/**/*.ts",
     "lib/**/*.ts",
+    "test/**/*.ts",
     "types/**/*.ts"
   ],
   "exclude": [
@@ -19,7 +21,6 @@
     "dist",
     "dist-demo",
     "demo",
-    "test",
     "node_modules",
     "vite.config.ts",
     "vite.library.config.ts"

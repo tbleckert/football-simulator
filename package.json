@@ -23,14 +23,14 @@
     "start": "npm run demo",
     "demo": "vite --config vite.config.ts --host 127.0.0.1",
     "demo:build": "vite build --config vite.config.ts",
-    "analyse": "TS_NODE_PREFER_TS_EXTS=true node --loader ts-node/esm --experimental-specifier-resolution=node test/analyse.ts",
-    "test": "npm run test:pitch-geometry && npm run test:realtime && npm run test:calibration && npm run test:season",
-    "test:pitch-geometry": "TS_NODE_PREFER_TS_EXTS=true node --loader ts-node/esm --experimental-specifier-resolution=node test/pitchGeometry.ts",
-    "test:realtime": "TS_NODE_PREFER_TS_EXTS=true node --loader ts-node/esm --experimental-specifier-resolution=node test/realtime.ts",
-    "test:calibration": "TS_NODE_PREFER_TS_EXTS=true node --loader ts-node/esm --experimental-specifier-resolution=node test/calibration.ts",
-    "test:season": "TS_NODE_PREFER_TS_EXTS=true node --loader ts-node/esm --experimental-specifier-resolution=node test/season.ts",
+    "analyse": "tsx test/analyse.ts",
+    "test": "npm run typecheck && npm run test:pitch-geometry && npm run test:realtime && npm run test:calibration && npm run test:season",
+    "test:pitch-geometry": "tsx test/pitchGeometry.ts",
+    "test:realtime": "tsx test/realtime.ts",
+    "test:calibration": "tsx test/calibration.ts",
+    "test:season": "tsx test/season.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build": "npm run typecheck && vite build --config vite.library.config.ts",
+    "build": "vite build --config vite.library.config.ts && tsc -p tsconfig.json --declaration --emitDeclarationOnly --outDir dist-types && api-extractor run",
     "pack:check": "npm pack --dry-run",
     "prepack": "npm run build"
   },
@@ -57,14 +57,13 @@
     "access": "public"
   },
   "devDependencies": {
-    "@microsoft/api-extractor": "^7.59.3",
-    "@sveltejs/vite-plugin-svelte": "^5.1.1",
-    "@types/node": "^22.20.5",
-    "svelte": "^5.57.1",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.9.3",
-    "vite": "^6.4.3",
-    "vite-plugin-dts": "^5.1.2"
+    "@microsoft/api-extractor": "^7.61.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.61.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
   },
   "dependencies": {
     "events": "^3.3.0"
