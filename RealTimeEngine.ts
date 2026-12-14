@@ -1512,6 +1512,11 @@ export default class RealTimeEngine {
 
     private decidePlayerIntents(): void {
         const ballOwner = this.state.ball.owner;
+        const contestPoint = ballOwner ?? this.state.secondBall ?? this.state.ball;
+        const closest = {
+            home: this.closestPlayerTo('home', contestPoint),
+            away: this.closestPlayerTo('away', contestPoint),
+        };
         const activePass = this.state.activeBallAction?.type === 'pass' ? this.state.activeBallAction : null;
 
         this.state.players.forEach((player) => {
@@ -1529,10 +1534,12 @@ export default class RealTimeEngine {
                 return;
             }
 
+            const firstToBall = closest[player.side] === player;
+
             if (!ballOwner) {
                 player.currentIntent = this.state.secondBall
-                    ? this.intentForSecondBall(player)
-                    : this.intentForLooseBall(player);
+                    ? this.intentForSecondBall(player, firstToBall)
+                    : this.intentForLooseBall(player, firstToBall);
 
                 return;
             }
@@ -1543,7 +1550,7 @@ export default class RealTimeEngine {
                 return;
             }
 
-            player.currentIntent = this.intentForOutOfPossession(player, ballOwner);
+            player.currentIntent = this.intentForOutOfPossession(player, ballOwner, firstToBall);
         });
     }
 
@@ -1577,9 +1584,12 @@ export default class RealTimeEngine {
         const passTarget = this.selectPassTarget(player);
         const tactics = this.tactics(player.side);
         const tempo = tactics.tempo / 100;
-        const passChance = 0.12 + tempo * 0.22 + this.stylePassFrequencyBonus(tactics.style);
+        // Scale the chance of releasing the ball with elapsed time, not the number of ticks.
+        const passRate = 0.12 + tempo * 0.22 + this.stylePassFrequencyBonus(tactics.style)
+            + this.pressureAround(player) * 0.12;
+        const passChance = 1 - Math.exp(-passRate * this.tickSeconds);
 
-        if (player.actionCooldown === 0 && passTarget && this.random() < passChance) {
+        if (passTarget && this.random() < passChance) {
             return this.intent('pass', {
                     x: passTarget.x,
                     y: passTarget.y,
@@ -1609,11 +1619,8 @@ export default class RealTimeEngine {
         });
     }
 
-    private intentForLooseBall(player: SimulatedPlayer): PlayerIntent {
-        const distanceToBall = this.distance(player, this.state.ball);
-        const closest = this.closestPlayerTo(player.side, this.state.ball);
-
-        if (closest === player || distanceToBall < 8) {
+    private intentForLooseBall(player: SimulatedPlayer, firstToBall: boolean): PlayerIntent {
+        if (firstToBall) {
             return this.intent('recover', {
                     x: this.state.ball.x,
                     y: this.state.ball.y,
@@ -1632,16 +1639,11 @@ export default class RealTimeEngine {
         });
     }
 
-    private intentForSecondBall(player: SimulatedPlayer): PlayerIntent {
+    private intentForSecondBall(player: SimulatedPlayer, firstToBall: boolean): PlayerIntent {
         const secondBall = this.state.secondBall as SecondBallState;
-        const distanceToBall = this.distance(player, secondBall);
-        const closestTeamPlayer = this.closestPlayerTo(player.side, secondBall);
-        const closestPlayer = this.closestPlayer(secondBall);
         const anticipation = player.attributes.anticipation / 20;
-        const aggression = player.attributes.aggression / 20;
-        const canContest = distanceToBall < 14 + (anticipation + aggression) * 3;
 
-        if (closestTeamPlayer === player || (closestPlayer === player && canContest) || distanceToBall < 7) {
+        if (firstToBall) {
             return this.intent('attack_second_ball', {
                     x: secondBall.x,
                     y: secondBall.y,
@@ -1720,18 +1722,20 @@ export default class RealTimeEngine {
         });
     }
 
-    private intentForOutOfPossession(player: SimulatedPlayer, ballOwner: SimulatedPlayer): PlayerIntent {
+    private intentForOutOfPossession(player: SimulatedPlayer, ballOwner: SimulatedPlayer, firstToBall: boolean): PlayerIntent {
         const pressDistance = this.pressDistance(player, ballOwner);
 
         if (this.distance(player, ballOwner) < pressDistance) {
-            return this.intent('press', {
-                    x: ballOwner.x,
-                    y: ballOwner.y,
-                }, {
-                    duration: 1.5,
-                    urgency: this.pressUrgency(player.side),
-                    tacticalRisk: this.pressRisk(player.side),
-                });
+            // The first defender closes down. Others screen the lanes from their own side.
+            const target = firstToBall
+                ? this.pointTowards(ballOwner, player, 0.75)
+                : this.coverLaneTarget(player, ballOwner);
+
+            return this.intent('press', target, {
+                duration: 1.5,
+                urgency: this.pressUrgency(player.side),
+                tacticalRisk: this.pressRisk(player.side),
+            });
         }
 
         if (defencePositions.includes(player.role) && this.distance(player, ballOwner) < 22) {
@@ -3882,7 +3886,7 @@ export default class RealTimeEngine {
 
         return this.clampPoint({
             x: Math.max(player.x * direction, ballOwner.x * direction + 8) * direction,
-            y: ballOwner.y + (pitch.width / 2 - ballOwner.y) * 0.55,
+            y: ballOwner.y + (player.target.y - ballOwner.y) * 0.55,
         });
     }
 
@@ -3892,7 +3896,7 @@ export default class RealTimeEngine {
 
         return this.clampPoint({
             x: goal.x - direction * 15,
-            y: pitch.width / 2 + (player.y < pitch.width / 2 ? -8 : 8),
+            y: pitch.width / 2 + (player.target.y - pitch.width / 2) * 0.5,
         });
     }
 
@@ -3901,7 +3905,7 @@ export default class RealTimeEngine {
 
         return this.clampPoint({
             x: player.x + direction * 16,
-            y: player.y + (pitch.width / 2 - player.y) * 0.25,
+            y: (player.target.y + pitch.width) / 3,
         });
     }
 
@@ -3928,7 +3932,7 @@ export default class RealTimeEngine {
 
         return this.clampPoint({
             x: ballOwner.x + direction * 4,
-            y: ballOwner.y,
+            y: (player.target.y + ballOwner.y) / 2,
         });
     }
 
@@ -4186,11 +4190,13 @@ export default class RealTimeEngine {
         const pace = player.attributes.pace / 20;
         const acceleration = player.attributes.acceleration / 20;
         const stamina = this.clamp(player.stamina / 100, 0.55, 1);
-        const intenseIntents: PlayerIntentType[] = ['press', 'recover', 'attack_second_ball', 'receive_pass', 'dribble', 'overlap', 'attack_box', 'make_forward_run', 'track_runner'];
-        const intentBoost = intenseIntents.includes(player.currentIntent.type) ? 1.12 : 1;
+        const intenseIntents: PlayerIntentType[] = ['press', 'recover', 'attack_second_ball', 'receive_pass', 'overlap', 'attack_box', 'make_forward_run', 'track_runner'];
+        const speedMultiplier = player.currentIntent.type === 'dribble'
+            ? 0.75
+            : intenseIntents.includes(player.currentIntent.type) ? 1.12 : 1;
         const injuryMultiplier = 1 - player.injuryPerformancePenalty;
 
-        return (3.2 + pace * 2.4 + acceleration * 1.2) * stamina * intentBoost * injuryMultiplier;
+        return (3.2 + pace * 2.4 + acceleration * 1.2) * stamina * speedMultiplier * injuryMultiplier;
     }
 
     private updateStamina(player: SimulatedPlayer): void {

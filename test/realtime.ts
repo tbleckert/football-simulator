@@ -2224,6 +2224,42 @@ if (uninvolvedShooter && uninvolvedAttacker) {
 assert.ok(uninvolvedOffsideEngine.events.some((event) => event.type === 'goal'), 'an offside-positioned teammate who does not become involved should not cancel a goal');
 assert.equal(uninvolvedOffsideEngine.events.some((event) => event.type === 'offside'), false, 'offside position alone should not be an offence');
 
+for (const rebound of [false, true]) {
+    const contest = new RealTimeEngine(homeTeam, awayTeam, { random: seededRandom(42) });
+    contest.start();
+    const { ball, players } = contest.state;
+    ball.owner = null;
+    ball.x = 52;
+    ball.y = 34;
+    ball.velocity = { x: 0, y: 0 };
+
+    for (const side of ['home', 'away'] as const) {
+        const teammates = players.filter((player) => player.side === side);
+        teammates.forEach((player, index) => {
+            player.x = ball.x + (side === 'home' ? -1 : 1) * (3 + index);
+            player.y = ball.y;
+        });
+    }
+
+    if (rebound) {
+        contest.state.secondBall = {
+            x: ball.x,
+            y: ball.y,
+            expiresAt: 2,
+            teamSide: 'home',
+            sourcePlayerId: players[0].id,
+            source: 'rebound',
+        };
+    }
+
+    const { snapshot } = contest.tick();
+    for (const side of ['home', 'away'] as const) {
+        const teammates = snapshot.players.filter((player) => player.teamSide === side);
+        const chasers = teammates.filter((player) => player.currentIntent.type === (rebound ? 'attack_second_ball' : 'recover'));
+        assert.deepEqual(chasers.map((player) => player.id), [teammates[0].id], 'only the nearest teammate should chase a loose ball');
+    }
+}
+
 const secondBallEngine = new RealTimeEngine(homeTeam, awayTeam, {
     tickSeconds: 0.25,
     matchLengthSeconds: 10,
@@ -2529,6 +2565,12 @@ const rateMatches = longShotRateSeeds.map((seed) => {
 
     return longShotRateEngine.events;
 });
+const passCounts = rateMatches.map((events) => events.filter((event) => event.type === 'pass').length);
+assert.ok(
+    passCounts.every((count) => count >= 600 && count <= 1500),
+    `full matches should leave time for carries between passes: ${passCounts.join(', ')}`,
+);
+
 const naturalOffsideCounts = rateMatches.map((events) => events.filter((event) => event.type === 'offside').length);
 
 assert.ok(
