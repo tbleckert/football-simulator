@@ -624,6 +624,37 @@ if (safeSelectionTarget) {
     assert.equal(selectedTarget, safeSelectionTarget, 'passers should normally reject an already-offside target when an onside option exists');
 }
 
+for (const side of ['home', 'away'] as const) {
+    const runEngine = new RealTimeEngine(homeTeam, awayTeam, { random: () => 0 });
+    runEngine.start();
+    const x = (progress: number) => side === 'home' ? progress : 105 - progress;
+    const teammates = runEngine.state.players.filter((player) => player.side === side);
+    const passer = teammates.find((player) => player.role === Position.RCM)!;
+    const runner = teammates.find((player) => attackPositions.includes(player.role))!;
+
+    for (const player of runEngine.state.players) {
+        player.x = x(player.side === side ? 25 : 80);
+        player.y = 8;
+    }
+    passer.x = x(60);
+    passer.y = 34;
+    passer.actionCooldown = 0.5;
+    runner.x = x(79);
+    runner.y = 34;
+    Object.assign(runEngine.state.ball, { owner: passer, x: passer.x, y: passer.y });
+
+    runEngine.tick();
+    assert.equal(runner.currentIntent.type, 'make_forward_run');
+    assert.ok(x(runner.currentIntent.target.x) < 80, 'the runner should wait onside while the passer controls the ball');
+
+    runEngine.tick();
+    const pass = runEngine.state.activeBallAction;
+    assert.equal(pass?.route, 'through_ball', 'the passer should see the forward run in a clear lane');
+    assert.equal(pass?.targetPlayer, runner);
+    assert.ok(pass && x(pass.target.x) > 80, 'the pass should lead the runner beyond the defence');
+    assert.ok(!pass.offsideCandidateIds?.includes(runner.id), 'the runner was onside at release');
+}
+
 const managerActionEngine = new RealTimeEngine(homeTeam, awayTeam, {
     matchLengthSeconds: 90 * 60,
     random: seededRandom(155),
@@ -843,6 +874,24 @@ const shuffledDefender = shuffledEngine.state.players.find((player) => player.si
 
 assert.ok(shuffledGoalkeeper && shuffledGoalkeeper.x < 20, 'role-aware placement should keep a shuffled goalkeeper near goal');
 assert.ok(shuffledForward && shuffledDefender && shuffledForward.x > shuffledDefender.x + 30, 'role-aware placement should keep shuffled forwards ahead of defenders');
+
+function finishFrom(y: number): string {
+    const finish = new RealTimeEngine(homeTeam, awayTeam, { random: queuedRandom([0.99, 0.02]) });
+    finish.start();
+    const striker = finish.state.players.find((player) => player.side === 'home' && player.role === Position.RF)!;
+
+    for (const opponent of finish.state.players.filter((player) => player.side === 'away')) {
+        opponent.x = 60;
+    }
+    Object.assign(striker, { x: 98, y, actionCooldown: 0 });
+    Object.assign(finish.state.ball, { x: striker.x, y, owner: striker });
+    finish.tick();
+
+    return striker.currentIntent.type;
+}
+
+assert.equal(finishFrom(34), 'shoot', 'an unmarked striker should take a central chance');
+assert.notEqual(finishFrom(43), 'shoot', 'the same striker should be more selective outside the post');
 
 const shootingEngine = new RealTimeEngine(createTeam(true, 'Shot Home', [
     Position.GK,

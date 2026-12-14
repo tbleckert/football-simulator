@@ -456,7 +456,6 @@ const defaultReferee: RefereeProfile = {
 const maximumNamedSubstitutes = 15;
 const maximumSubstitutions = 5;
 const maximumSubstitutionOpportunities = 3;
-const offsideSelectionErrorChance = 0.006;
 
 const pitch = {
     length: 105,
@@ -1521,7 +1520,9 @@ export default class RealTimeEngine {
 
         this.state.players.forEach((player) => {
             player.actionCooldown = Math.max(0, player.actionCooldown - this.tickSeconds);
+        });
 
+        this.state.players.forEach((player) => {
             if (activePass?.targetPlayer === player) {
                 player.currentIntent = this.intentForPassReceiver(player, activePass);
 
@@ -1529,8 +1530,6 @@ export default class RealTimeEngine {
             }
 
             if (player === ballOwner) {
-                player.currentIntent = this.intentForBallOwner(player);
-
                 return;
             }
 
@@ -1552,6 +1551,11 @@ export default class RealTimeEngine {
 
             player.currentIntent = this.intentForOutOfPossession(player, ballOwner, firstToBall);
         });
+
+        // Evaluate passing lanes after every runner has signalled this tick's movement.
+        if (ballOwner) {
+            ballOwner.currentIntent = this.intentForBallOwner(ballOwner);
+        }
     }
 
     private intentForPassReceiver(player: SimulatedPlayer, action: ActiveBallAction): PlayerIntent {
@@ -1607,12 +1611,17 @@ export default class RealTimeEngine {
 
     private dribbleIntent(player: SimulatedPlayer): PlayerIntent {
         const direction = this.attackDirection(player.side);
-        const insideTarget = this.isWideCarrier(player) && this.hasOverlappingSupport(player);
+        const wide = this.isWideCarrier(player);
+        const insideTarget = wide && this.hasOverlappingSupport(player);
+        const goal = this.goalCenterAgainst(player.side);
+        // Take smaller touches as the goal approaches, leaving room to finish or cut back.
+        const depth = Math.abs(goal.x - player.x);
+        const touch = Math.min(8, depth * this.tickSeconds * (wide ? 0.6 : 0.25));
 
         return this.intent('dribble', this.clampPoint({
-                x: player.x + direction * 8,
-                y: player.y + (pitch.width / 2 - player.y) * (insideTarget ? 0.55 : 0.2),
-            }), {
+            x: player.x + direction * touch,
+            y: player.y + (goal.y - player.y) * (insideTarget ? 0.55 : 0.2),
+        }), {
             duration: 2,
             urgency: 0.62,
             tacticalRisk: 0.38,
@@ -1692,7 +1701,7 @@ export default class RealTimeEngine {
         }
 
         if (attackPositions.includes(player.role) && distanceToBall > 12) {
-            return this.intent('make_forward_run', this.forwardRunTarget(player), {
+            return this.intent('make_forward_run', this.forwardRunTarget(player, ballOwner), {
                 duration: 3,
                 urgency: 0.78,
                 tacticalRisk: 0.5,
@@ -3336,7 +3345,8 @@ export default class RealTimeEngine {
     private selectPassTarget(owner: SimulatedPlayer): SimulatedPlayer | null {
         const direction = this.attackDirection(owner.side);
         const opponents = this.playersAgainst(owner.side);
-        const offsidePlayers = new Set(this.offsideCandidateIds(owner.side, owner, undefined, owner.id));
+        const line = this.offsideLineProgress(owner.side, owner);
+        const maxTimingError = 1.5 * (1 - owner.attributes.decisions / 20);
         const pressure = this.pressureAround(owner);
         const tactics = this.tactics(owner.side);
         const tempo = tactics.tempo / 100;
@@ -3347,6 +3357,9 @@ export default class RealTimeEngine {
             .filter((player) => player !== owner)
             .map((player) => {
                 const selectionRoll = this.random();
+                // A close call can fool the passer, but the official uses the exact release position.
+                const perceivedLine = line + Math.max(0, 2 * selectionRoll - 1) * maxTimingError;
+                const eligible = player.x * direction <= perceivedLine;
                 const distance = this.distance(owner, player);
                 const forwardValue = (player.x - owner.x) * direction;
                 const opponentDistance = Math.min(...opponents.map((opponent) => this.distance(opponent, player)));
@@ -3373,7 +3386,7 @@ export default class RealTimeEngine {
                     distance,
                     score,
                     route,
-                    eligible: !offsidePlayers.has(player.id) || selectionRoll < offsideSelectionErrorChance,
+                    eligible,
                 };
             })
             .filter((candidate) => candidate.eligible && candidate.distance > 5 && candidate.distance < maxDistance)
@@ -3517,7 +3530,10 @@ export default class RealTimeEngine {
     ): Vector2 {
         const distance = this.distance(owner, target);
         const arrivalSeconds = distance / passSpeed;
-        const targetIntent = target.currentIntent.target || target.target;
+        // The runner can break beyond the defensive line once the ball leaves the passer.
+        const targetIntent = route === 'through_ball'
+            ? { x: target.x + this.attackDirection(owner.side) * 12, y: target.currentIntent.target.y }
+            : target.currentIntent.target;
         const leadDistance = this.playerSpeed(target) * arrivalSeconds * (route === 'through_ball' ? 0.85 : 0.62);
         const point = ['through_ball', 'cross', 'cutback', 'overlap_pass', 'underlap_pass'].includes(route)
             ? this.pointTowards(target, targetIntent, leadDistance)
@@ -3527,11 +3543,15 @@ export default class RealTimeEngine {
     }
 
     private passTargetKind(route: string, distance: number, tactics: Tactics): 'feet' | 'space' | 'contest' {
+        if (route === 'through_ball') {
+            return 'space';
+        }
+
         if (['direct', 'counter'].includes(tactics.style) && distance > 26) {
             return 'contest';
         }
 
-        if (route === 'through_ball' || route === 'cutback' || route === 'overlap_pass' || route === 'underlap_pass') {
+        if (route === 'cutback' || route === 'overlap_pass' || route === 'underlap_pass') {
             return 'space';
         }
 
@@ -3632,7 +3652,7 @@ export default class RealTimeEngine {
             return 'cross';
         }
 
-        if (forwardValue > 16 && this.canPlayThroughBall(owner, target)) {
+        if (forwardValue > 10 && this.canPlayThroughBall(owner, target)) {
             return 'through_ball';
         }
 
@@ -3664,11 +3684,16 @@ export default class RealTimeEngine {
         const goal = this.goalCenterAgainst(owner.side);
         const ownerProgress = (owner.x - pitch.length / 2) * direction;
 
-        return ownerProgress > 8
-            && this.pressureAround(owner) < 0.42
-            && this.runnerSeparation(target) > 1.2
-            && this.distance(target.currentIntent.target, goal) > 8
-            && this.passingLanePressure(owner, target) < 0.48;
+        if (ownerProgress < -4 || Math.abs(goal.x - target.x) < 10 || this.pressureAround(owner) > 0.5) {
+            return false;
+        }
+
+        const speed = this.passSpeed('through_ball', this.distance(owner, target));
+        const lead = this.passTargetPoint(owner, target, 'through_ball', speed);
+
+        return lead.x * direction > this.offsideLineProgress(owner.side, owner)
+            && this.runnerSeparation(target) > 2
+            && this.passingLanePressure(owner, lead) < 0.55;
     }
 
     private runnerSeparation(player: SimulatedPlayer): number {
@@ -3678,10 +3703,7 @@ export default class RealTimeEngine {
             return 4;
         }
 
-        const direction = this.attackDirection(player.side);
-        const goalSideSeparation = (player.x - defender.x) * direction;
-
-        return goalSideSeparation + this.distance(player, defender) * 0.35;
+        return Math.min(5, this.distance(player, defender));
     }
 
     private passingLanePressure(from: SimulatedPlayer, to: Vector2): number {
@@ -3900,11 +3922,14 @@ export default class RealTimeEngine {
         });
     }
 
-    private forwardRunTarget(player: SimulatedPlayer): Vector2 {
+    private forwardRunTarget(player: SimulatedPlayer, ballOwner: SimulatedPlayer): Vector2 {
         const direction = this.attackDirection(player.side);
+        const line = this.offsideLineProgress(player.side, ballOwner);
+        const cushion = ballOwner.actionCooldown > 0 ? 2 : 0.5;
+        const runProgress = Math.min(player.x * direction + 16, line - cushion);
 
         return this.clampPoint({
-            x: player.x + direction * 16,
+            x: runProgress * direction,
             y: (player.target.y + pitch.width) / 3,
         });
     }
@@ -3975,12 +4000,15 @@ export default class RealTimeEngine {
         const composure = player.attributes.composure / 20;
         const pressure = this.pressureAround(player);
         const goal = this.goalCenterAgainst(player.side);
-        const anglePenalty = this.clamp(Math.abs(player.y - goal.y) / (pitch.width / 2), 0, 1);
+        const depth = Math.abs(goal.x - player.x);
+        const outsidePost = Math.max(0, Math.abs(player.y - goal.y) - pitch.goalWidth / 2);
+        const anglePenalty = outsidePost / Math.max(distanceToGoal, 1);
+        const clearLook = depth < 14 && outsidePost < 3 && pressure < 0.5;
         const supportOptions = this.playersForSide(player.side)
             .filter((candidate) => candidate !== player && this.distance(candidate, player) < 18)
             .length;
         const distanceChance = distanceToGoal < 12
-            ? 0.026
+            ? 0.016
             : distanceToGoal < 18
                 ? 0.013
                 : distanceToGoal < 24
@@ -3997,7 +4025,8 @@ export default class RealTimeEngine {
             + longShotBoost
             + mentalityBoost
             - pressure * 0.016
-            - anglePenalty * 0.018
+            + (clearLook ? 0.025 : 0)
+            - anglePenalty * 0.035
             - supportPatience,
             0.003,
             distanceToGoal > 24 ? 0.004 : 0.045,
@@ -4276,31 +4305,20 @@ export default class RealTimeEngine {
         }
 
         const direction = this.attackDirection(side);
-        const opponentProgress = this.playersAgainst(side)
-            .map((player) => player.x * direction)
-            .sort((a, b) => b - a);
-        const secondLastOpponent = opponentProgress[1];
-
-        if (secondLastOpponent === undefined) {
-            return [];
-        }
-
-        const ballProgress = ballPosition.x * direction;
+        const line = this.offsideLineProgress(side, ballPosition);
 
         return this.playersForSide(side)
-            .filter((player) => {
-                if (player.id === sourcePlayerId) {
-                    return false;
-                }
-
-                const playerProgress = player.x * direction;
-                const inOpponentsHalf = (player.x - pitch.length / 2) * direction > 0;
-
-                return inOpponentsHalf
-                    && playerProgress > ballProgress
-                    && playerProgress > secondLastOpponent;
-            })
+            .filter((player) => player.id !== sourcePlayerId && player.x * direction > line)
             .map((player) => player.id);
+    }
+
+    private offsideLineProgress(side: TeamSide, ballPosition: Vector2): number {
+        const direction = this.attackDirection(side);
+        const secondLastOpponent = this.playersAgainst(side)
+            .map((player) => player.x * direction)
+            .sort((a, b) => b - a)[1] ?? Infinity;
+
+        return Math.max(pitch.length / 2 * direction, ballPosition.x * direction, secondLastOpponent);
     }
 
     private closestPlayerTo(side: TeamSide, point: Vector2): SimulatedPlayer | null {
