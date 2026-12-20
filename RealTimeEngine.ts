@@ -457,6 +457,9 @@ const maximumNamedSubstitutes = 15;
 const maximumSubstitutions = 5;
 const maximumSubstitutionOpportunities = 3;
 
+// Keep the calibrated decision thresholds at the default player rating.
+const neutralRating = 12;
+
 const pitch = {
     length: 105,
     width: 68,
@@ -1700,7 +1703,9 @@ export default class RealTimeEngine {
             });
         }
 
-        if (attackPositions.includes(player.role) && distanceToBall > 12) {
+        const runDistance = 12 - (player.attributes.offTheBall - neutralRating) * 0.35;
+
+        if (attackPositions.includes(player.role) && distanceToBall > runDistance) {
             return this.intent('make_forward_run', this.forwardRunTarget(player, ballOwner), {
                 duration: 3,
                 urgency: 0.78,
@@ -1779,6 +1784,9 @@ export default class RealTimeEngine {
                 ? 1.5
                 : 0;
         const trapBonus = this.pressTrapBonus(tactics, defendingZones);
+        const closingRating = player.role === Position.GK
+            ? player.attributes.rushingOut
+            : player.attributes.aggression;
 
         return 7
             + tactics.press * 0.16
@@ -1786,7 +1794,8 @@ export default class RealTimeEngine {
             - tactics.compactness * 0.02
             + this.stylePressDistanceModifier(tactics.style)
             + roleBonus
-            + trapBonus;
+            + trapBonus
+            + (closingRating - neutralRating) * 0.4;
     }
 
     private stylePressDistanceModifier(style: TacticalStyle): number {
@@ -3417,12 +3426,14 @@ export default class RealTimeEngine {
             return finalThird ? 18 : 8;
         }
 
+        const visionBonus = (owner.attributes.vision - neutralRating) * 0.5;
+
         if (route === 'through_ball') {
-            return 12 + this.runnerSeparation(target) * 2;
+            return 12 + this.runnerSeparation(target) * 2 + visionBonus;
         }
 
         if (route === 'switch_of_play') {
-            return pressure < 0.3 ? 9 : 4;
+            return (pressure < 0.3 ? 9 : 4) + visionBonus;
         }
 
         if (route === 'overlap_pass' || route === 'underlap_pass') {
@@ -3430,7 +3441,7 @@ export default class RealTimeEngine {
         }
 
         if (route === 'line_breaking_pass') {
-            return 7;
+            return 7 + visionBonus;
         }
 
         if (route === 'wall_pass') {

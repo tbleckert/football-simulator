@@ -149,6 +149,15 @@ assert.ok(interceptionGap > 0.15, 'elite defensive reading should create a mater
 assert.ok(fastSpeed > slowSpeed + 2, 'pace and acceleration should create visibly faster players');
 assert.ok(tiredSpeed < fastSpeed * 0.75, 'fatigue should reduce physical execution');
 
+assert.equal(passingChoice(6), 'lateral_support');
+assert.equal(passingChoice(19), 'line_breaking_pass');
+assert.equal(forwardMovement(6), 'drift_wide');
+assert.equal(forwardMovement(19), 'make_forward_run');
+assert.equal(defensiveMovement(Position.LCB, 6), 'track_runner');
+assert.equal(defensiveMovement(Position.LCB, 19), 'press');
+assert.equal(defensiveMovement(Position.GK, 6), 'hold_shape');
+assert.equal(defensiveMovement(Position.GK, 19), 'press');
+
 console.log({
     passQualityGap: round(passQualityGap),
     shotQualityGap: round(shotQualityGap),
@@ -156,6 +165,60 @@ console.log({
     fastSpeed: round(fastSpeed),
     tiredSpeed: round(tiredSpeed),
 });
+
+function passingChoice(vision: number) {
+    const match = decisionMatch();
+    const passer = player(match, 'home', Position.LCM);
+    passer.attributes.vision = vision;
+    Object.assign(player(match, 'home', Position.RCM), { x: 50, y: 44 });
+    Object.assign(player(match, 'home', Position.LF), { x: 65, y: 34 });
+    Object.assign(player(match, 'away', Position.LCB), { x: 75, y: 34 });
+    Object.assign(player(match, 'away', Position.RCM), { x: 50, y: 56 });
+    match.tick();
+
+    return match.state.activeBallAction?.route;
+}
+
+function forwardMovement(offTheBall: number) {
+    const match = decisionMatch();
+    const forward = player(match, 'home', Position.LF);
+    forward.attributes.offTheBall = offTheBall;
+    player(match, 'home', Position.LCM).actionCooldown = 1;
+    Object.assign(forward, { x: 61, y: 34 });
+    match.tick();
+
+    return forward.currentIntent.type;
+}
+
+function defensiveMovement(role: Position.GK | Position.LCB, rating: number) {
+    const match = decisionMatch();
+    const defender = player(match, 'away', role);
+    const carrier = player(match, 'home', Position.LCM);
+    const x = role === Position.GK ? 98 : 67;
+    defender.attributes[role === Position.GK ? 'rushingOut' : 'aggression'] = rating;
+    Object.assign(defender, { x, y: 34 });
+    carrier.x = x - 17;
+    carrier.actionCooldown = 1;
+    match.state.ball.x = carrier.x;
+    match.tick();
+
+    return defender.currentIntent.type;
+}
+
+function decisionMatch(): RealTimeEngine {
+    const match = new RealTimeEngine(createTeam(true, 'Home'), createTeam(false, 'Away'), { random: () => 0 });
+    match.start();
+    // Keep everyone outside the passing options and pressing range until placed in the scenario.
+    for (const candidate of match.state.players) {
+        candidate.x = candidate.side === 'home' ? 10 : 95;
+        candidate.y = 5;
+    }
+    const owner = player(match, 'home', Position.LCM);
+    Object.assign(owner, { x: 50, y: 34, actionCooldown: 0 });
+    Object.assign(match.state.ball, { x: owner.x, y: owner.y, owner });
+
+    return match;
+}
 
 function engineInternals(engine: RealTimeEngine): {
     interceptionChance: (player: RealTimeEngine['state']['players'][number], action: ActiveBallAction) => number;
