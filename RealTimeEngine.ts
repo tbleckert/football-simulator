@@ -1329,7 +1329,7 @@ export default class RealTimeEngine {
     }
 
     private prepareGoalLineRestart(lastTouchSide: TeamSide): RealTimeMatchEvent {
-        const goalLineX = this.state.ball.x < 0 ? 0 : pitch.length;
+        const goalLineX = this.state.ball.x <= 0 ? 0 : pitch.length;
         const attackingSide = this.attackingSideForGoalLine(goalLineX);
         const defendingSide = this.oppositeSide(attackingSide);
 
@@ -1915,7 +1915,7 @@ export default class RealTimeEngine {
         const quality = this.shotQuality(owner, distanceToGoal, route);
         const target = {
             x: goal.x,
-            y: goal.y + (this.random() - 0.5) * pitch.goalWidth * 3.2 * (1.08 - quality),
+            y: goal.y + (this.random() - 0.5) * pitch.goalWidth * 3.8 * (1.08 - quality),
         };
 
         this.state.possession.activeAttackPattern = this.attackPatternFromShotRoute(route);
@@ -2032,6 +2032,8 @@ export default class RealTimeEngine {
         }
 
         const challengeEvent = this.createEvent('challenge', defender, owner, 'standing_tackle');
+        // Booked players stay on their feet more often, giving the carrier more room.
+        const booked = defender.yellowCards > 0;
         const tackleChance = this.clamp(
             0.04 + defender.attributes.tackling / 20 * 0.08 - owner.attributes.dribbling / 20 * 0.06 - defender.injuryPerformancePenalty * 0.04,
             0.01,
@@ -2045,9 +2047,7 @@ export default class RealTimeEngine {
             0.001,
             0.012,
         );
-        const foulChance = penaltyAreaChallenge
-            ? baseFoulChance * 0.03
-            : baseFoulChance;
+        const foulChance = baseFoulChance * (penaltyAreaChallenge ? 0.03 : 1) * (booked ? 0.3 : 1);
         defender.actionCooldown = 0.55;
 
         if (this.random() < foulChance) {
@@ -2056,7 +2056,7 @@ export default class RealTimeEngine {
             return [challengeEvent, ...this.resolveFoul(defender, owner)];
         }
 
-        if (this.random() < tackleChance) {
+        if (this.random() < tackleChance * (booked ? 0.8 : 1)) {
             this.state.ball.owner = defender;
             this.state.secondBall = null;
             defender.actionCooldown = 0.7;
@@ -2114,7 +2114,7 @@ export default class RealTimeEngine {
     }
 
     private bookingEvents(defender: SimulatedPlayer, fouledPlayer: SimulatedPlayer): RealTimeMatchEvent[] {
-        const repeatedFoulRisk = defender.foulsCommitted >= 3 ? 0.18 : defender.foulsCommitted >= 2 ? 0.08 : 0;
+        const repeatedFoulRisk = defender.foulsCommitted >= 3 ? 0.1 : defender.foulsCommitted >= 2 ? 0.05 : 0;
         const tacticalFoulRisk = this.attackDirection(fouledPlayer.side) * (fouledPlayer.x - defender.x) > 0 ? 0.08 : 0;
         const bookingChance = this.clamp(
             0.04
@@ -2930,28 +2930,37 @@ export default class RealTimeEngine {
     }
 
     private detectShotOutcome(action: ActiveBallAction): RealTimeMatchEvent[] {
+        const attackingDirection = this.attackDirection(action.teamSide);
+        const crossedGoalLine = attackingDirection > 0
+            ? this.state.ball.x >= pitch.length
+            : this.state.ball.x <= 0;
+
+        if (crossedGoalLine) {
+            // Shots travel straight to a point on the goal line. A tick can overshoot it.
+            this.state.ball.x = action.target.x;
+            this.state.ball.y = action.target.y;
+        }
+
         const blockEvent = this.detectShotBlock(action);
 
         if (blockEvent) {
             return [blockEvent];
         }
 
-        const attackingDirection = this.attackDirection(action.teamSide);
-        const crossedGoalLine = attackingDirection > 0
-            ? this.state.ball.x >= pitch.length
-            : this.state.ball.x <= 0;
-
         if (!crossedGoalLine) {
             return [];
         }
 
-        const goalY = pitch.width / 2;
-        const inGoalFrame = Math.abs(this.state.ball.y - goalY) <= pitch.goalWidth / 2;
+        const placement = Math.abs(this.state.ball.y - pitch.width / 2) / (pitch.goalWidth / 2);
+        const inGoalFrame = placement <= 1;
         const goalkeeper = this.goalkeeperFor(this.oppositeSide(action.teamSide));
-        const goalkeeperQuality = goalkeeper ? goalkeeper.player.ratingAverage() / 20 : 0.55;
-        const saveChance = this.clamp(0.48 + goalkeeperQuality * 0.34 - action.quality * 0.28, 0.34, 0.82);
+        const closeDown = goalkeeper && this.distance(action.origin ?? action.from, goalkeeper) < 16;
+        const goalkeeperQuality = goalkeeper
+            ? (goalkeeper.attributes.reflexes + (closeDown ? goalkeeper.attributes.oneOnOnes : goalkeeper.attributes.positioning)) / 40
+            : 0;
+        const saveChance = this.clamp(0.58 + goalkeeperQuality * 0.32 - action.quality * 0.28 - placement * 0.12, 0.15, 0.92);
 
-        if (inGoalFrame && this.random() > saveChance) {
+        if (inGoalFrame && (!goalkeeper || this.random() > saveChance)) {
             this.state.score[action.teamSide] += 1;
             this.state.ball.velocity = { x: 0, y: 0 };
             this.state.activeBallAction = null;
@@ -2972,8 +2981,7 @@ export default class RealTimeEngine {
         this.state.activeBallAction = null;
 
         if (inGoalFrame && goalkeeper) {
-            const spill = this.random() < 0.18;
-            const closeDown = this.distance(action.from, goalkeeper) < 16;
+            const spill = this.random() < 0.28 - goalkeeper.attributes.handling / 20 * 0.2;
 
             if (spill) {
                 this.state.ball.owner = null;

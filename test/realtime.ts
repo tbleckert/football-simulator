@@ -947,6 +947,49 @@ assert.equal(shootingEngine.state.ball.owner?.side, 'away', 'conceding team shou
 assert.equal(shootingEngine.state.ball.x, 105 / 2, 'goal restart should put the ball on the center spot');
 assert.ok(shooter && shooter.x < 90, 'goal restart should reset the scorer back into team shape');
 
+function shotAtGoal(side: 'home' | 'away', offset: number, skills: Partial<PlayerAttributes>, distance = 4) {
+    const match = new RealTimeEngine(homeTeam, awayTeam, { random: queuedRandom([0.99, 0.6, 0.18]) });
+    match.start();
+    const { players, ball } = match.state;
+    const keeper = players.find((player) => player.side !== side && player.role === Position.GK)!;
+    const striker = players.find((player) => player.side === side && attackPositions.includes(player.role))!;
+    const direction = side === 'home' ? 1 : -1;
+    const goalX = side === 'home' ? 105 : 0;
+    const origin = { x: goalX - distance * direction, y: 34 };
+    const target = { x: goalX, y: 34 + offset };
+
+    for (const player of players) {
+        Object.assign(player, { x: 52, y: 20 });
+    }
+    Object.assign(striker, origin);
+    keeper.x = goalX - 2 * direction;
+    keeper.y = 34;
+    keeper.attributes = { ...keeper.attributes, ...skills };
+    Object.assign(ball, origin, { owner: null, velocity: velocityTowards(origin, target, 34) });
+    match.state.activeBallAction = {
+        type: 'shot', from: striker, teamSide: side, origin, target, quality: 0.5, inaccurate: false,
+    };
+
+    for (let tick = 0; tick < 4 && match.state.activeBallAction; tick++) {
+        match.tick();
+    }
+
+    return match.events.filter((event) => event.time > 0);
+}
+
+for (const side of ['home', 'away'] as const) {
+    const keeper = { reflexes: 12, oneOnOnes: 12, positioning: 5 };
+    assert.equal(shotAtGoal(side, 0, keeper)[0].outcome, 'close_down_one_v_one');
+    assert.equal(shotAtGoal(side, 0, { ...keeper, oneOnOnes: 5 })[0].type, 'goal');
+    assert.equal(shotAtGoal(side, 0, { ...keeper, handling: 5 })[0].outcome, 'goalkeeper_spill');
+    assert.equal(shotAtGoal(side, 0, keeper, 24)[0].type, 'goal');
+    assert.equal(shotAtGoal(side, 0, { ...keeper, positioning: 19 }, 24)[0].outcome, 'positioned_save');
+    assert.equal(shotAtGoal(side, 3, keeper)[0].type, 'goal', 'a shot inside the post should count even if the tick carries it wide');
+    const miss = shotAtGoal(side, 4, keeper);
+    assert.equal(miss[0].type, 'miss');
+    assert.ok(miss.some((event) => event.type === 'goal_kick' && event.teamSide !== side));
+}
+
 const foulEngine = new RealTimeEngine(createTeam(true, 'Foul Home', [
     Position.GK,
     Position.LB,
@@ -1158,6 +1201,23 @@ if (cardedCarrier && cardedDefender) {
 assert.ok(cardEngine.events.some((event) => event.type === 'yellow_card'), 'reckless fouls should be bookable');
 assert.ok(cardEngine.events.some((event) => event.type === 'red_card'), 'a second yellow should become a red card');
 assert.equal(cardEngine.state.players.some((player) => player === cardedDefender), false, 'red-carded players should leave the pitch');
+
+function challengeAfterBookings(yellowCards: number) {
+    const match = new RealTimeEngine(homeTeam, awayTeam, {
+        tickSeconds: 0.01,
+        random: queuedRandom([0.99, 0.007, 0.99]),
+    });
+    match.start();
+    const carrier = match.state.players.find((player) => player.side === 'home' && player.role === Position.RF)!;
+    const defender = match.state.players.find((player) => player.side === 'away' && player.role === Position.LCB)!;
+    Object.assign(carrier, { x: 52, y: 34, actionCooldown: 5 });
+    Object.assign(defender, { x: 52.2, y: 34, yellowCards });
+    Object.assign(match.state.ball, { x: 52, y: 34, owner: carrier });
+    return match.tick().events.map((event) => event.type);
+}
+
+assert.ok(challengeAfterBookings(0).includes('foul'));
+assert.deepEqual(challengeAfterBookings(1), ['challenge'], 'a booked defender should be more cautious in the same challenge');
 
 const injuryEngine = new RealTimeEngine(createTeam(true, 'Injury Home', [
     Position.GK,
