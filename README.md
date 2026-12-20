@@ -45,10 +45,22 @@ Tactical presets (`balanced`, `possession`, `direct`, `counter`, `low_block`, an
 
 `SeasonSimulator` runs a fixture list on top of `RealTimeEngine` and returns the table, top player outputs, tactical style aggregates, and league-level plausibility metrics.
 
+## Node.js support
+
+The published library supports Node 22 from 22.12 onward, Node 24 and Node 26.
+Use Node 26 and npm to develop the simulator and demo.
+
 ## Development
 
-1. `npm install`
-2. `npm run demo`
+Run `nvm use` if you use nvm, then `npm ci` and `npm run demo`.
+Open the demo at `http://localhost:5173`.
 
-`npm run demo` starts the visual dev environment at `http://localhost:5173`.
-`npm test` runs the real-time engine smoke test.
+- `npm run lint` checks source and tests with Oxlint. Warnings fail the check.
+- `npm test` type-checks the library, tests and Svelte demo, then runs the pitch geometry, real-time, calibration and season suites.
+- `npm run demo:check` checks the demo alone.
+- `npm run demo:build` builds the demo in `dist-demo`.
+- `npm run build` builds the library and bundled type declarations in `dist`.
+- `npm run pack:check` previews the contents of the npm package.
+
+CI runs these checks on pull requests and pushes to master. It builds the library through
+`npm pack` and installs the same tarball on every supported Node line before deploying the demo.

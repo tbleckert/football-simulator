@@ -333,7 +333,11 @@
         }
 
         if (event.key.toLowerCase() === 't') {
-            tacticsOpen ? closeTactics() : openTactics();
+            if (tacticsOpen) {
+                closeTactics();
+            } else {
+                openTactics();
+            }
         }
     }
 

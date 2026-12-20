@@ -8,39 +8,6 @@ function getName(): string {
     return `${firstNames[Math.floor(Math.random() * firstNames.length)]} ${lastNames[Math.floor(Math.random() * lastNames.length)]}`;
 }
 
-const defence: Position[] = [
-    Position.LB,
-    Position.LCB,
-    Position.CB,
-    Position.RCB,
-    Position.RB,
-    Position.LWB,
-    Position.RWB,
-];
-
-const midfield: Position[] = [
-    Position.LDM,
-    Position.DM,
-    Position.RDM,
-    Position.LM,
-    Position.LCM,
-    Position.CM,
-    Position.RCM,
-    Position.RM,
-];
-
-const attack: Position[] = [
-    Position.LW,
-    Position.LCOM,
-    Position.COM,
-    Position.RCOM,
-    Position.RW,
-    Position.LF,
-    Position.CF,
-    Position.RF,
-    Position.ST,
-];
-
 function getAttribute(position: Position, goalkeeper = false, generic = true): number {
     if (generic) {
         return randomIntFromInterval(4, 20);

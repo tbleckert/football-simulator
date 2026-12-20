@@ -134,7 +134,7 @@ export default class Team implements TeamInterface {
         return this.averageRating(player => player.attackRating());
     }
 
-    simulateMove(ballPosition: FieldArea, gameInfo: GameInfo): Action {
+    simulateMove(ballPosition: FieldArea, _gameInfo: GameInfo): Action {
         if ([FieldArea.AttackingLeft, FieldArea.AttackingCenter, FieldArea.AttackingRight].indexOf(ballPosition) >= 0) {
             const options = [[Action.GoalAttempt, 50], [Action.Stay, 35], [Action.Retreat, 15]];
 

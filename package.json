@@ -29,10 +29,12 @@
     "test:realtime": "tsx test/realtime.ts",
     "test:calibration": "tsx test/calibration.ts",
     "test:season": "tsx test/season.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run demo:check",
     "build": "vite build --config vite.library.config.ts && tsc -p tsconfig.json --declaration --emitDeclarationOnly --outDir dist-types && api-extractor run",
     "pack:check": "npm pack --dry-run",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "lint": "oxlint --deny-warnings .",
+    "demo:check": "svelte-check --workspace demo --tsconfig ./tsconfig.json"
   },
   "keywords": [
     "football",
@@ -51,21 +53,31 @@
   },
   "homepage": "https://tbleckert.github.io/football-simulator/",
   "engines": {
-    "node": ">=18"
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0"
   },
   "publishConfig": {
     "access": "public"
   },
   "devDependencies": {
     "@microsoft/api-extractor": "^7.61.0",
+    "@sveltejs/ts-content-mapper": "^0.2.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^26.6.12",
+    "oxlint": "^1.98.0",
     "svelte": "^5.61.0",
+    "svelte-check": "^4.8.1",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vite": "^8.4.2"
   },
   "dependencies": {
     "events": "^3.3.0"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.x",
+      "onFail": "warn"
+    }
   }
 }

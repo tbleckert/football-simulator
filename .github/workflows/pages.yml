@@ -1,9 +1,10 @@
-name: Deploy demo to GitHub Pages
+name: Check simulator and deploy demo
 
 on:
     push:
         branches:
             - master
+    pull_request:
     workflow_dispatch:
 
 permissions:
@@ -11,7 +12,7 @@ permissions:
     pages: read
 
 concurrency:
-    group: pages
+    group: pages-${{ github.ref }}
     cancel-in-progress: false
 
 jobs:
@@ -24,30 +25,66 @@ jobs:
             - name: Set up Node.js
               uses: actions/setup-node@v6
               with:
-                  node-version: 22
+                  node-version-file: .nvmrc
                   cache: npm
 
             - name: Install dependencies
               run: npm ci
 
-            - name: Type-check simulator
-              run: npm run typecheck
+            - name: Lint source and tests
+              run: npm run lint
 
-            - name: Test simulator
+            - name: Check types and test simulator
               run: npm test
 
-            - name: Configure GitHub Pages
-              uses: actions/configure-pages@v5
+            - name: Build and pack library
+              run: npm pack
+
+            - name: Upload package and consumer test
+              uses: actions/upload-artifact@v7
+              with:
+                  name: library
+                  path: |
+                      *.tgz
+                      test/packed.mjs
+                  if-no-files-found: error
 
             - name: Build demo
               run: npm run demo:build
 
+            - name: Configure GitHub Pages
+              if: github.event_name != 'pull_request'
+              uses: actions/configure-pages@v5
+
             - name: Upload GitHub Pages artifact
+              if: github.event_name != 'pull_request'
               uses: actions/upload-pages-artifact@v4
               with:
                   path: dist-demo
 
+    consumer:
+        needs: build
+        runs-on: ubuntu-latest
+        strategy:
+            matrix:
+                node: ['22.12.0', '24', '26']
+        steps:
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: ${{ matrix.node }}
+                  package-manager-cache: false
+
+            - uses: actions/download-artifact@v8
+              with:
+                  name: library
+
+            - name: Install and run the packed library in an empty workspace
+              run: |
+                  npm install --engine-strict --ignore-scripts --no-save ./*.tgz
+                  node test/packed.mjs
+
     deploy:
+        if: github.event_name != 'pull_request'
         environment:
             name: github-pages
             url: ${{ steps.deployment.outputs.page_url }}
@@ -55,7 +92,7 @@ jobs:
             pages: write
             id-token: write
         runs-on: ubuntu-latest
-        needs: build
+        needs: [build, consumer]
         steps:
             - name: Deploy to GitHub Pages
               id: deployment

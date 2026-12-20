@@ -19,7 +19,9 @@
 
     function attackingDirection(side: TeamSide): number {
         const secondHalf = snapshot.period === 2;
-        return side === 'home' === !secondHalf ? 1 : -1;
+        const attackingRight = secondHalf ? 'away' : 'home';
+
+        return side === attackingRight ? 1 : -1;
     }
 
     function offsideLine(side: TeamSide | null): number | null {
