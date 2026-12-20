@@ -5,7 +5,7 @@ import RealTimeEngine from '../RealTimeEngine';
 import RealTimeReporter from '../RealTimeReporter';
 import Team from '../Team';
 import type { PlayerAttributes } from '../Player';
-import type { ActiveBallAction, MatchSnapshot, RealTimeMatchEvent } from '../RealTimeEngine';
+import type { ActiveBallAction, MatchSnapshot, RealTimeMatchEvent, SimulatedPlayer } from '../RealTimeEngine';
 
 function seededRandom(seed: number): () => number {
     let value = seed;
@@ -161,7 +161,9 @@ function engineInternals(engine: RealTimeEngine): {
         outcome: string,
     ) => unknown;
     resolveFirstTouch: (action: ActiveBallAction) => RealTimeMatchEvent[];
-    detectPassOutcome: (action: ActiveBallAction) => RealTimeMatchEvent[];
+    containmentTarget: (defender: SimulatedPlayer, owner: SimulatedPlayer) => { x: number, y: number };
+    detectTackleOrFoul: (owner: SimulatedPlayer) => RealTimeMatchEvent[];
+    detectPassOutcome: (action: ActiveBallAction, start?: { x: number, y: number }) => RealTimeMatchEvent[];
     detectAerialDuel: (action: ActiveBallAction) => RealTimeMatchEvent | null;
 } {
     return engine as unknown as {
@@ -184,7 +186,9 @@ function engineInternals(engine: RealTimeEngine): {
             outcome: string,
         ) => unknown;
         resolveFirstTouch: (action: ActiveBallAction) => RealTimeMatchEvent[];
-        detectPassOutcome: (action: ActiveBallAction) => RealTimeMatchEvent[];
+        containmentTarget: (defender: SimulatedPlayer, owner: SimulatedPlayer) => { x: number, y: number };
+        detectTackleOrFoul: (owner: SimulatedPlayer) => RealTimeMatchEvent[];
+        detectPassOutcome: (action: ActiveBallAction, start?: { x: number, y: number }) => RealTimeMatchEvent[];
         detectAerialDuel: (action: ActiveBallAction) => RealTimeMatchEvent | null;
     };
 }
@@ -329,7 +333,7 @@ const openPlayEvents = allEvents.filter((event) => !['match_start', 'kickoff', '
 
 assert.ok(snapshots.length > 1, 'the real-time engine should produce per-tick snapshots');
 assert.equal(firstSnapshot.players.length, 22, 'snapshots should include all 22 players');
-assert.equal(finalSnapshot.time, 120, 'the simulation should advance to the requested second');
+assert.equal(finalSnapshot.time, 120 + finalSnapshot.addedTime.firstHalf + finalSnapshot.addedTime.secondHalf, 'full time includes stoppage time');
 assert.ok(finitePoint(finalSnapshot.ball), 'ball coordinates should stay finite');
 assert.ok(finalSnapshot.ball.x >= 0 && finalSnapshot.ball.x <= 105, 'ball x should stay on the pitch after the smoke run');
 assert.ok(finalSnapshot.ball.y >= 0 && finalSnapshot.ball.y <= 68, 'ball y should stay on the pitch after the smoke run');
@@ -853,6 +857,38 @@ assert.ok(duel.state.ball.x > carrier.x, 'the moving carrier pushes the ball ahe
 assert.equal(duel.state.ball.owner, carrier);
 assert.ok(marker.actionCooldown > duel.tickSeconds);
 assert.ok(!duel.tick().events.some((event) => event.type === 'challenge'), 'the defender needs time to recover');
+
+// A defender should close on a stationary ball both in midfield and in the area.
+for (const x of [52.5, 95]) {
+    const match = new RealTimeEngine(homeTeam, awayTeam, { random: () => 0.99 });
+    match.start();
+    const owner = match.state.ball.owner;
+    const defender = match.state.players.find((player) => player.side === 'away' && player.role === Position.LCB);
+    assert.ok(owner && defender);
+    Object.assign(defender, { x: x + 2, y: 34 });
+    Object.assign(owner, { x, y: 34, actionCooldown: 2 });
+    Object.assign(match.state.ball, { x, y: 34 });
+    const target = engineInternals(match).containmentTarget(defender, owner);
+    assert.ok(target.x > x && target.x - x <= (x === 95 ? 0.95 : 1.4));
+    Object.assign(defender, target);
+    assert.ok(engineInternals(match).detectTackleOrFoul(owner).some((event) => event.type === 'challenge'));
+}
+
+// The same passing lane must have the same reach at a tick boundary and mid-step.
+for (const endX of [65, 68]) {
+    const match = new RealTimeEngine(homeTeam, awayTeam, { random: () => 0 });
+    match.start();
+    const passer = match.state.players.find((player) => player.side === 'home');
+    const defender = match.state.players.find((player) => player.side === 'away' && player.role === Position.LCB);
+    assert.ok(passer && defender);
+    Object.assign(defender, { x: 65, y: 35.2 });
+    Object.assign(match.state.ball, { x: endX, y: 34, owner: null, velocity: { x: 20, y: 0 } });
+    const pass: ActiveBallAction = {
+        type: 'pass', from: passer, teamSide: 'home', target: { x: 85, y: 34 }, inaccurate: true, quality: 0.5,
+    };
+    const events = engineInternals(match).detectPassOutcome(pass, { x: 60, y: 34 });
+    assert.ok(!events.some((event) => event.type === 'interception'));
+}
 
 const partialClockEngine = new RealTimeEngine(homeTeam, awayTeam, {
     matchLengthSeconds: 120,
@@ -2775,7 +2811,7 @@ const penaltyAwards = rateMatches.map((events) => {
 assert.ok(aggregateLongShotRate.longShots / aggregateLongShotRate.shots <= 0.12, 'long shots should stay occasional across several seeds');
 assert.ok(longShotRates.every((rate) => rate <= 0.2), 'single-seed long-shot spikes should stay bounded');
 // Separate incidents can fall in one match. Keep the sample below one award per match.
-assert.ok(penaltyAwards.reduce((sum, awards) => sum + awards, 0) < rateMatches.length, 'penalties should stay rare across several seeds');
+assert.ok(penaltyAwards.reduce((sum, awards) => sum + awards, 0) <= 2, 'penalties should stay rare across several seeds');
 
 console.log({
     snapshots: snapshots.length,

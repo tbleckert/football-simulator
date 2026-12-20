@@ -1767,7 +1767,7 @@ export default class RealTimeEngine {
         if (this.distance(player, ballOwner) < pressDistance) {
             // The first defender closes down. Others screen the lanes from their own side.
             const target = firstToBall
-                ? this.pointTowards(ballOwner, this.goalCenterAgainst(ballOwner.side), 2.4 - player.attributes.aggression * 0.045)
+                ? this.containmentTarget(player, ballOwner)
                 : this.coverLaneTarget(player, ballOwner);
 
             return this.intent('press', target, {
@@ -1798,6 +1798,22 @@ export default class RealTimeEngine {
             urgency: 0.35,
             tacticalRisk: 0.1,
         });
+    }
+
+    private containmentTarget(defender: SimulatedPlayer, owner: SimulatedPlayer): Vector2 {
+        const goal = this.goalCenterAgainst(owner.side);
+        const standOff = 2.4 - defender.attributes.aggression * 0.045;
+        // Jockey into position before committing. After a challenge, recover goal-side.
+        if (defender.actionCooldown > 0 || this.distance(defender, owner) > standOff + 1) {
+            return this.pointTowards(owner, goal, standOff);
+        }
+
+        const reach = this.challengeRadius(this.isPenaltyFoul(defender.side, owner));
+        return this.pointTowards(this.state.ball, goal, reach - 0.05);
+    }
+
+    private challengeRadius(inPenaltyArea: boolean): number {
+        return inPenaltyArea ? 0.95 : 1.4;
     }
 
     private pressDistance(player: SimulatedPlayer, ballOwner: SimulatedPlayer): number {
@@ -2071,7 +2087,7 @@ export default class RealTimeEngine {
     private detectTackleOrFoul(owner: SimulatedPlayer): RealTimeMatchEvent[] {
         const defender = this.nearestOpponent(owner.side, this.state.ball);
         const penaltyAreaChallenge = defender ? this.isPenaltyFoul(defender.side, owner) : false;
-        const challengeRadius = penaltyAreaChallenge ? 0.95 : 1.4;
+        const challengeRadius = this.challengeRadius(penaltyAreaChallenge);
 
         if (!defender || this.distance(this.state.ball, defender) > challengeRadius) {
             return [];
@@ -3124,7 +3140,7 @@ export default class RealTimeEngine {
 
             const distance = this.distance(player, point);
             // A foot across a passing lane has less reach than a challenge at arrival.
-            const radius = action.type === 'pass' && travel < length - 1e-6 ? 0.75 : reach;
+            const radius = action.type === 'pass' && this.distance(point, action.target) > this.passTargetZone(action) ? 0.75 : reach;
             if (distance < radius && (!first || travel < first.travel || (travel === first.travel && distance < first.distance))) {
                 first = { player, point, travel, distance };
             }
