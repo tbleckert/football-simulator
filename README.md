@@ -48,6 +48,12 @@ Tactical presets (`balanced`, `possession`, `direct`, `counter`, `low_block`, an
 ## Node.js support
 
 The published library supports Node 22 from 22.12 onward, Node 24 and Node 26.
+
+For strict TypeScript projects, install the Node types for your Node version
+(for example, `npm install --save-dev @types/node@26`). The library declarations
+use Node’s `EventEmitter` type. If your `tsconfig.json` sets `compilerOptions.types`,
+include `"node"` in that list.
+
 Use Node 26 and npm to develop the simulator and demo.
 
 ## Development
