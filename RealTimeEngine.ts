@@ -1994,15 +1994,22 @@ export default class RealTimeEngine {
         });
     }
 
+    private shieldedMarker(owner: SimulatedPlayer): SimulatedPlayer | null {
+        const defender = this.nearestOpponent(owner.side, owner);
+        if (!defender || owner.actionCooldown > 0 || this.distance(owner, defender) >= 1.8) {
+            return null;
+        }
+
+        return (defender.x - owner.x) * this.attackDirection(owner.side) <= 0 ? defender : null;
+    }
+
     private controlledTouch(owner: SimulatedPlayer): Vector2 {
         const velocity = this.velocities.get(owner)!;
         const lead = 0.24 - owner.attributes.dribbling * 0.006;
-        const defender = this.nearestOpponent(owner.side, owner);
-        if (defender && owner.actionCooldown === 0 && this.distance(owner, defender) < 1.8
-            && (defender.x - owner.x) * this.attackDirection(owner.side) <= 0) {
+        const defender = this.shieldedMarker(owner);
+        if (defender) {
             // Keep the body between an approaching marker and the ball.
-            const protection = (owner.attributes.strength + owner.attributes.balance) / 40;
-            const away = this.velocityTowards(defender, owner, 0.35 + protection * 0.3);
+            const away = this.velocityTowards(defender, owner, 0.5);
             return this.clampPoint({ x: owner.x + away.x, y: owner.y + away.y });
         }
 
@@ -2094,16 +2101,23 @@ export default class RealTimeEngine {
     }
 
     private detectTackleOrFoul(owner: SimulatedPlayer): RealTimeMatchEvent[] {
-        const defender = this.nearestOpponent(owner.side, this.state.ball);
-        const penaltyAreaChallenge = defender ? this.isPenaltyFoul(defender.side, owner) : false;
+        const penaltyAreaChallenge = this.isPenaltyFoul(this.oppositeSide(owner.side), owner);
         const challengeRadius = this.challengeRadius(penaltyAreaChallenge);
+        const marker = this.shieldedMarker(owner);
+        let defender = this.nearestOpponent(owner.side, this.state.ball);
 
-        if (!defender || this.distance(this.state.ball, defender) > challengeRadius) {
-            return [];
-        }
-
-        if (defender.actionCooldown > 0) {
-            return [];
+        // A defender can contest the carrier shoulder-to-shoulder even with the ball on the far foot.
+        if (!defender || defender.actionCooldown > 0 || this.distance(this.state.ball, defender) > challengeRadius) {
+            if (!marker || marker.actionCooldown > 0 || this.distance(owner, marker) > challengeRadius) {
+                return [];
+            }
+            // Reaching around from directly behind is riskier than stepping in from the side.
+            const sideOn = Math.abs(marker.y - owner.y) / this.distance(owner, marker);
+            const commitmentRate = (0.25 + sideOn) * (0.5 + marker.attributes.aggression / 20);
+            if (this.random() >= 1 - Math.exp(-commitmentRate * this.tickSeconds)) {
+                return [];
+            }
+            defender = marker;
         }
 
         const challengeEvent = this.createEvent('challenge', defender, owner, 'standing_tackle');
@@ -2132,7 +2146,8 @@ export default class RealTimeEngine {
             return [challengeEvent, ...this.resolveFoul(defender, owner)];
         }
 
-        if (this.random() < tackleChance * (booked ? 0.8 : 1)) {
+        const protection = defender === marker ? (owner.attributes.strength + owner.attributes.balance) / 40 : 0;
+        if (this.random() < tackleChance * (booked ? 0.8 : 1) * (1 - 0.4 * protection)) {
             this.state.ball.owner = defender;
             this.state.secondBall = null;
             defender.actionCooldown = 0.7;

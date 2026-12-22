@@ -1,7 +1,7 @@
 import assert from 'assert';
 import Player, { type PlayerAttributes } from '../Player';
 import RealTimeEngine from '../RealTimeEngine';
-import type { ActiveBallAction, SimulatedPlayer } from '../RealTimeEngine';
+import type { ActiveBallAction, RealTimeMatchEvent, SimulatedPlayer } from '../RealTimeEngine';
 import Team from '../Team';
 import { Position } from '../enums/Position';
 
@@ -163,6 +163,16 @@ shield.tick();
 assert.equal(shield.state.ball.owner, carrier);
 assert.ok(shield.state.ball.y < carrier.y, 'a carrier should protect the ball on the side away from the marker');
 
+// A marker in body contact can challenge even when the ball is on the far foot.
+for (const x of [50, 95]) {
+    for (const alongside of [false, true]) {
+        assert.ok(shieldContest(x, alongside, 20, 0.02), 'even the strongest carrier can lose the ball');
+        assert.ok(shieldContest(x, alongside, 1, 0.04), 'a weak shield can be beaten');
+        assert.ok(!shieldContest(x, alongside, 20, 0.04), 'strength and balance help retain possession');
+        shieldContest(x, alongside, 12, 0.12, alongside);
+    }
+}
+
 const support = decisionMatch(0.99);
 const passer = player(support, 'home', Position.LCM);
 const teammate = player(support, 'home', Position.RCM);
@@ -187,6 +197,21 @@ console.log({
     fastSpeed: round(fastSpeed),
     tiredSpeed: round(tiredSpeed),
 });
+
+function shieldContest(x: number, alongside: boolean, rating: number, roll: number, commits = true): boolean {
+    const match = decisionMatch(roll);
+    const owner = player(match, 'home', Position.LCM);
+    const marker = player(match, 'away', Position.LCB);
+    owner.x = x;
+    Object.assign(owner.attributes, { strength: rating, balance: rating });
+    Object.assign(marker, alongside ? { x, y: 34.93 } : { x: x - 0.93, y: 34 });
+    const actions = engineInternals(match);
+    Object.assign(match.state.ball, actions.controlledTouch(owner));
+    assert.ok(Math.hypot(marker.x - match.state.ball.x, marker.y - match.state.ball.y) > 1.4);
+    const events = actions.detectTackleOrFoul(owner);
+    assert.equal(events.some((event) => event.type === 'challenge'), commits);
+    return match.state.ball.owner === marker;
+}
 
 function finishingChoice(markerX: number, y: number) {
     const match = decisionMatch(0.035);
@@ -257,6 +282,8 @@ function decisionMatch(roll = 0): RealTimeEngine {
 }
 
 function engineInternals(engine: RealTimeEngine): {
+    controlledTouch: (owner: SimulatedPlayer) => { x: number, y: number };
+    detectTackleOrFoul: (owner: SimulatedPlayer) => RealTimeMatchEvent[];
     supportTarget: (player: SimulatedPlayer, owner: SimulatedPlayer) => { x: number, y: number };
     interceptionChance: (player: RealTimeEngine['state']['players'][number], action: ActiveBallAction) => number;
     passQuality: (player: RealTimeEngine['state']['players'][number], passDistance: number, pressure: number) => number;
@@ -264,6 +291,8 @@ function engineInternals(engine: RealTimeEngine): {
     shotQuality: (player: RealTimeEngine['state']['players'][number], distanceToGoal: number, route: string) => number;
 } {
     return engine as unknown as {
+        controlledTouch: (owner: SimulatedPlayer) => { x: number, y: number };
+        detectTackleOrFoul: (owner: SimulatedPlayer) => RealTimeMatchEvent[];
         supportTarget: (player: SimulatedPlayer, owner: SimulatedPlayer) => { x: number, y: number };
         interceptionChance: (player: RealTimeEngine['state']['players'][number], action: ActiveBallAction) => number;
         passQuality: (player: RealTimeEngine['state']['players'][number], passDistance: number, pressure: number) => number;
