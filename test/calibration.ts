@@ -1,7 +1,7 @@
 import assert from 'assert';
 import Player, { type PlayerAttributes } from '../Player';
 import RealTimeEngine from '../RealTimeEngine';
-import type { ActiveBallAction } from '../RealTimeEngine';
+import type { ActiveBallAction, SimulatedPlayer } from '../RealTimeEngine';
 import Team from '../Team';
 import { Position } from '../enums/Position';
 
@@ -151,6 +151,28 @@ assert.ok(tiredSpeed < fastSpeed * 0.75, 'fatigue should reduce physical executi
 
 assert.equal(passingChoice(6), 'lateral_support');
 assert.equal(passingChoice(19), 'line_breaking_pass');
+assert.equal(passingChoice(19, true), 'lateral_support', 'a defender in the lane should change the pass');
+assert.equal(finishingChoice(88, 34), 'shoot', 'take a clear chance with a trailing marker');
+assert.notEqual(finishingChoice(102, 34), 'shoot', 'a defender between the ball and goal screens the shot');
+assert.notEqual(finishingChoice(88, 44), 'shoot', 'a narrow angle should not trigger the early finish');
+
+const shield = decisionMatch(0.99);
+const carrier = player(shield, 'home', Position.LCM);
+Object.assign(player(shield, 'away', Position.LCB), { x: 49.5, y: 35.2 });
+shield.tick();
+assert.equal(shield.state.ball.owner, carrier);
+assert.ok(shield.state.ball.y < carrier.y, 'a carrier should protect the ball on the side away from the marker');
+
+const support = decisionMatch(0.99);
+const passer = player(support, 'home', Position.LCM);
+const teammate = player(support, 'home', Position.RCM);
+Object.assign(teammate, { x: 44, y: 43, target: { x: 45, y: 42 } });
+const openTarget = engineInternals(support).supportTarget(teammate, passer);
+Object.assign(player(support, 'away', Position.RCM), { x: 50, y: 41 });
+const outlet = engineInternals(support).supportTarget(teammate, passer);
+assert.equal(openTarget.x, passer.x);
+assert.ok(outlet.x < passer.x && outlet.y > passer.y, 'offer a diagonal outlet behind a screened passer');
+
 assert.equal(forwardMovement(6), 'drift_wide');
 assert.equal(forwardMovement(19), 'make_forward_run');
 assert.equal(defensiveMovement(Position.LCB, 6), 'track_runner');
@@ -166,10 +188,24 @@ console.log({
     tiredSpeed: round(tiredSpeed),
 });
 
-function passingChoice(vision: number) {
+function finishingChoice(markerX: number, y: number) {
+    const match = decisionMatch(0.035);
+    const owner = player(match, 'home', Position.LCM);
+    Object.assign(owner, { x: 95, y });
+    Object.assign(match.state.ball, { x: 95.5, y });
+    Object.assign(player(match, 'away', Position.LCB), { x: markerX, y });
+    match.tick();
+
+    return owner.currentIntent.type;
+}
+
+function passingChoice(vision: number, marked = false) {
     const match = decisionMatch();
     const passer = player(match, 'home', Position.LCM);
     passer.attributes.vision = vision;
+    if (marked) {
+        Object.assign(player(match, 'away', Position.RCB), { x: 57, y: 34 });
+    }
     Object.assign(player(match, 'home', Position.RCM), { x: 50, y: 44 });
     Object.assign(player(match, 'home', Position.LF), { x: 65, y: 34 });
     Object.assign(player(match, 'away', Position.LCB), { x: 75, y: 34 });
@@ -205,8 +241,8 @@ function defensiveMovement(role: Position.GK | Position.LCB, rating: number) {
     return defender.currentIntent.type;
 }
 
-function decisionMatch(): RealTimeEngine {
-    const match = new RealTimeEngine(createTeam(true, 'Home'), createTeam(false, 'Away'), { random: () => 0 });
+function decisionMatch(roll = 0): RealTimeEngine {
+    const match = new RealTimeEngine(createTeam(true, 'Home'), createTeam(false, 'Away'), { random: () => roll });
     match.start();
     // Keep everyone outside the passing options and pressing range until placed in the scenario.
     for (const candidate of match.state.players) {
@@ -221,12 +257,14 @@ function decisionMatch(): RealTimeEngine {
 }
 
 function engineInternals(engine: RealTimeEngine): {
+    supportTarget: (player: SimulatedPlayer, owner: SimulatedPlayer) => { x: number, y: number };
     interceptionChance: (player: RealTimeEngine['state']['players'][number], action: ActiveBallAction) => number;
     passQuality: (player: RealTimeEngine['state']['players'][number], passDistance: number, pressure: number) => number;
     playerSpeed: (player: RealTimeEngine['state']['players'][number]) => number;
     shotQuality: (player: RealTimeEngine['state']['players'][number], distanceToGoal: number, route: string) => number;
 } {
     return engine as unknown as {
+        supportTarget: (player: SimulatedPlayer, owner: SimulatedPlayer) => { x: number, y: number };
         interceptionChance: (player: RealTimeEngine['state']['players'][number], action: ActiveBallAction) => number;
         passQuality: (player: RealTimeEngine['state']['players'][number], passDistance: number, pressure: number) => number;
         playerSpeed: (player: RealTimeEngine['state']['players'][number]) => number;

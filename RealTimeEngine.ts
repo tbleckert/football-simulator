@@ -1994,6 +1994,21 @@ export default class RealTimeEngine {
         });
     }
 
+    private controlledTouch(owner: SimulatedPlayer): Vector2 {
+        const velocity = this.velocities.get(owner)!;
+        const lead = 0.24 - owner.attributes.dribbling * 0.006;
+        const defender = this.nearestOpponent(owner.side, owner);
+        if (defender && owner.actionCooldown === 0 && this.distance(owner, defender) < 1.8
+            && (defender.x - owner.x) * this.attackDirection(owner.side) <= 0) {
+            // Keep the body between an approaching marker and the ball.
+            const protection = (owner.attributes.strength + owner.attributes.balance) / 40;
+            const away = this.velocityTowards(defender, owner, 0.35 + protection * 0.3);
+            return this.clampPoint({ x: owner.x + away.x, y: owner.y + away.y });
+        }
+
+        return this.clampPoint({ x: owner.x + velocity.x * lead, y: owner.y + velocity.y * lead });
+    }
+
     private movePlayersAndBall(): void {
         const owner = this.state.ball.owner;
         for (const player of this.state.players) {
@@ -2013,13 +2028,7 @@ export default class RealTimeEngine {
         }
 
         if (owner) {
-            // A longer touch at speed exposes the ball to a defender in front.
-            const velocity = this.velocities.get(owner)!;
-            const lead = 0.24 - owner.attributes.dribbling * 0.006;
-            const touch = this.clampPoint({
-                x: owner.x + velocity.x * lead,
-                y: owner.y + velocity.y * lead,
-            });
+            const touch = this.controlledTouch(owner);
             this.state.ball.x = touch.x;
             this.state.ball.y = touch.y;
             this.state.ball.velocity = { x: 0, y: 0 };
@@ -3491,7 +3500,11 @@ export default class RealTimeEngine {
                 const ambitiousPenalty = Math.max(0, forwardValue - 18) * (pressure > 0.25 || progress < 18 ? 0.65 : 0.18);
                 const forwardWeight = pressure > 0.45 ? -0.12 : 0.08 + tempo * 0.12 + directness * 0.1;
                 const distanceWeight = tactics.style === 'possession' ? 0.3 : 0.2 - directness * 0.04;
+                const laneRisk = eligible && distance > 5 && distance < maxDistance && route !== 'cross'
+                    ? this.passLaneRisk(owner, player, route, distance, opponents)
+                    : 0;
                 const score = forwardValue * forwardWeight
+                    - laneRisk * (9 + owner.attributes.decisions * 0.6)
                     + opponentDistance * 0.48
                     - distance * distanceWeight
                     - supportLane * 0.04
@@ -3514,6 +3527,26 @@ export default class RealTimeEngine {
             .sort((a, b) => b.score - a.score);
 
         return candidates[0]?.player || null;
+    }
+
+    private passLaneRisk(owner: SimulatedPlayer, receiver: SimulatedPlayer, route: string, distance: number, opponents: SimulatedPlayer[]): number {
+        const speed = this.passSpeed(route, distance);
+        const target = this.passTargetPoint(owner, receiver, route, speed);
+        let risk = 0;
+        for (const opponent of opponents) {
+            const point = this.closestPointOnSegment(opponent, owner, target);
+            if (point.x === owner.x && point.y === owner.y) {
+                continue;
+            }
+
+            // Allow time for a defender to step across a slower or longer pass.
+            const arrival = this.distance(owner, point) / speed;
+            const reach = 0.75 + Math.min(arrival, 1.5) * 1.5;
+            const clearance = this.distance(opponent, point);
+            risk = Math.max(risk, this.clamp(1 - (clearance - 0.75) / reach, 0, 1));
+        }
+
+        return risk;
     }
 
     private passRouteSelectionBonus(route: string, owner: SimulatedPlayer, target: SimulatedPlayer): number {
@@ -4010,10 +4043,23 @@ export default class RealTimeEngine {
         const direction = this.attackDirection(player.side);
         const laneOffset = player.y < ballOwner.y ? -5 : 5;
 
-        return this.clampPoint({
+        const support = this.clampPoint({
             x: player.target.x + direction * 5,
             y: player.target.y + laneOffset,
         });
+        // Offer a shorter diagonal outlet when a marker screens the usual support position.
+        const pressure = this.passingLanePressure(ballOwner, support);
+        if (pressure < 0.65) {
+            return support;
+        }
+
+        const outlet = this.clampPoint({
+            x: ballOwner.x - direction * 6,
+            y: ballOwner.y + laneOffset * 2 + (player.y - ballOwner.y) * 0.25,
+        });
+        return this.distance(player, outlet) < 10 && this.passingLanePressure(ballOwner, outlet) < pressure - 0.1
+            ? outlet
+            : support;
     }
 
     private overlapTarget(player: SimulatedPlayer, ballOwner: SimulatedPlayer): Vector2 {
@@ -4126,7 +4172,20 @@ export default class RealTimeEngine {
         const depth = Math.abs(goal.x - player.x);
         const outsidePost = Math.max(0, Math.abs(player.y - goal.y) - pitch.goalWidth / 2);
         const anglePenalty = outsidePost / Math.max(distanceToGoal, 1);
-        const clearLook = depth < 14 && outsidePost < 3 && pressure < 0.5;
+        // A trailing marker can hurry a finish without blocking the shooting lane.
+        if (distanceToGoal < 15 && outsidePost < 3 && depth > outsidePost) {
+            const screened = this.playersAgainst(player.side).some((defender) =>
+                defender.role !== Position.GK
+                && (defender.x - player.x) * this.attackDirection(player.side) > 0
+                && this.distanceToSegment(defender, player, goal) < 1.6
+            );
+            const ballAhead = (this.state.ball.x - player.x) * this.attackDirection(player.side) > 0;
+            if (!screened && ballAhead) {
+                const opening = (1 - distanceToGoal / 16) * (1 - anglePenalty);
+                const urgency = opening * (1 - pressure * 0.8) * (0.4 + composure * 0.4 + finishing * 0.4);
+                return 1 - Math.exp(-urgency * this.tickSeconds);
+            }
+        }
         const supportOptions = this.playersForSide(player.side)
             .filter((candidate) => candidate !== player && this.distance(candidate, player) < 18)
             .length;
@@ -4148,7 +4207,6 @@ export default class RealTimeEngine {
             + longShotBoost
             + mentalityBoost
             - pressure * 0.016
-            + (clearLook ? 0.025 : 0)
             - anglePenalty * 0.035
             - supportPatience,
             0.003,
