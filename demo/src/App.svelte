@@ -6,6 +6,8 @@
         Tactics,
         TacticalStyle,
     } from '$simulator/RealTimeEngine.ts';
+    import Crest from './Crest.svelte';
+    import Stadium from './Stadium.svelte';
     import Pitch from './Pitch.svelte';
     import SquadView from './SquadView.svelte';
     import {
@@ -60,6 +62,7 @@
     let lastFrameTime = 0;
     let frameHandle = 0;
     let selectedPlayerId = '';
+    let tacticalView = false;
     let isFullscreen = false;
     let tacticalChanges: ScheduledTacticalChange[] = [];
     let tacticsOpen = false;
@@ -441,10 +444,22 @@
 <main class="game-shell">
     <div class="game-board">
         <section class="panel pitch-panel" aria-label="Live match pitch">
-            <Pitch {snapshot} {selectedPlayerId} on:selectPlayer={selectPlayer} />
-            <div class="pitch-team-label" aria-label={`You control ${simulation.homeTeam.name}`}>
-                <i></i><span>Your team · {homeAbbreviation}</span>
-            </div>
+            {#if tacticalView}
+                <Pitch {snapshot} {selectedPlayerId} on:selectPlayer={selectPlayer} />
+                <div class="pitch-team-label" aria-label={`You control ${simulation.homeTeam.name}`}>
+                    <i></i><span>Your team · {homeAbbreviation}</span>
+                </div>
+            {:else}
+                <Stadium
+                    {snapshot}
+                    previous={snapshots[index - 1]}
+                    {selectedPlayerId}
+                    {playing}
+                    {speed}
+                    tickSeconds={simulation.engine.tickSeconds}
+                    on:selectPlayer={selectPlayer}
+                />
+            {/if}
         </section>
 
         <aside class="panel match-rail" aria-label="Live match score and events">
@@ -456,12 +471,12 @@
             <div class="scoreline" aria-label={`You control ${simulation.homeTeam.name}. ${simulation.homeTeam.name} ${snapshot.score.home}, ${simulation.awayTeam.name} ${snapshot.score.away}`}>
                 <span class="score-team controlled-score-team">
                     <small>Your team</small>
-                    <b>{homeAbbreviation}</b>
+                    <b><Crest home={true} />{homeAbbreviation}</b>
                 </span>
                 <strong>{snapshot.score.home} — {snapshot.score.away}</strong>
                 <span class="score-team opponent-score-team">
                     <small>Opponent</small>
-                    <b>{awayAbbreviation}</b>
+                    <b>{awayAbbreviation}<Crest home={false} /></b>
                 </span>
             </div>
 
@@ -608,6 +623,22 @@
                     <option value={180}>180x</option>
                 </select>
             </label>
+            <span class="control-divider"></span>
+            <button
+                type="button"
+                class="view-toggle"
+                aria-label="Tactical view"
+                title="Tactical view"
+                aria-pressed={tacticalView}
+                on:click={() => tacticalView = !tacticalView}
+            >
+                <svg width="22" height="16" viewBox="0 0 22 16" stroke="currentColor" fill="none" stroke-width="1.5" aria-hidden="true">
+                    <rect x="1" y="1" width="20" height="14" rx="2"/>
+                    <path d="M11 1v14M1 5h3v6H1m20 0h-3V5h3"/>
+                    <circle cx="11" cy="8" r="3"/>
+                </svg>
+                <span>Tactical view</span>
+            </button>
             <span class="control-divider"></span>
             <button
                 id="tactics-button"

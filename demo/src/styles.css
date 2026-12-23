@@ -410,6 +410,7 @@ dl {
 }
 
 .match-rail {
+    container-type: inline-size;
     display: flex;
     min-width: 0;
     flex-direction: column;
@@ -469,9 +470,16 @@ dl {
 }
 
 .score-team b {
-    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: min(0.84em, 9.2cqw);
     font-weight: 400;
-    text-overflow: ellipsis;
+}
+
+.score-team svg {
+    width: 0.84em;
+    height: auto;
 }
 
 .score-team small {
@@ -914,6 +922,17 @@ dl {
 
 .control-bar button:hover {
     color: var(--pitch);
+}
+
+.control-bar .view-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: 0.5rem;
+}
+
+.control-bar .view-toggle[aria-pressed="true"] {
+    background: var(--mint);
 }
 
 .icon-control {
@@ -1479,6 +1498,16 @@ kbd {
     }
 }
 
+@media (max-width: 1150px) {
+    .view-toggle span {
+        display: none;
+    }
+
+    .control-bar {
+        gap: 0.55rem;
+    }
+}
+
 @media (max-width: 1100px) {
     .game-board {
         grid-template-columns: minmax(0, 2.2fr) minmax(17rem, 1fr);
@@ -1623,6 +1652,38 @@ kbd {
     }
 }
 
+@media (max-width: 650px) {
+    .control-divider,
+    .tactics-prefix,
+    .tactics-control kbd {
+        display: none;
+    }
+
+    .control-bar {
+        justify-content: space-between;
+        gap: 0.25rem;
+        padding: 0.6rem;
+    }
+
+    .control-bar button {
+        padding-inline: 0.25rem;
+    }
+
+    .control-bar select {
+        padding-right: 0.3rem;
+    }
+}
+
+@media (max-width: 360px) {
+    .icon-control > span:last-child {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
 @media (max-width: 520px) {
     .player {
         width: 1.05rem;
@@ -1650,18 +1711,7 @@ kbd {
         font-size: 2.2rem;
     }
 
-    .control-divider:nth-of-type(3),
     .control-bar label > span {
-        display: none;
-    }
-
-    .control-bar {
-        gap: 0.35rem;
-        padding-inline: 0.65rem;
-    }
-
-    .tactics-prefix,
-    .tactics-control kbd {
         display: none;
     }
 

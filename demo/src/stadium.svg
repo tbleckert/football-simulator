@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 -35 1200 770" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="turf" x2="0" y2="1">
+      <stop stop-color="#146445"/>
+      <stop offset=".45" stop-color="#29965c"/>
+      <stop offset="1" stop-color="#167450"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#ecffab" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#eeffb8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shade" r=".67">
+      <stop offset=".56" stop-color="#042538" stop-opacity="0"/>
+      <stop offset="1" stop-color="#021524" stop-opacity=".58"/>
+    </radialGradient>
+    <pattern id="stripes" x="84" width="129" height="100" patternUnits="userSpaceOnUse">
+      <rect width="64.5" height="100" fill="#c6ff98" opacity=".085"/>
+    </pattern>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency=".52 .85" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <pattern id="grass" width="130" height="120" patternUnits="userSpaceOnUse">
+      <rect width="130" height="120" filter="url(#grain)" opacity=".34"/>
+    </pattern>
+    <pattern id="mesh" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="skewX(-10)">
+      <path d="M0 5V0H5" fill="none" stroke="#fff" stroke-width="1.5"/>
+    </pattern>
+    <g id="fan">
+      <path d="M-5 5v-4q5-6 10 0v4" stroke="#0a1823" stroke-width="1" />
+      <circle r="3.1" cy="-2" fill="#d8a678"/>
+      <path d="M-3-2q-.6-5 4-4q3 0 2 4l-3-1" fill="#271c20"/>
+    </g>
+    <pattern id="crowd" width="100" height="26" patternUnits="userSpaceOnUse">
+      <rect width="100" height="26" fill="#142335"/>
+      <g fill="#e1ddc2">
+        <use xlink:href="#fan" x="6" y="6"/>
+        <use xlink:href="#fan" x="17" y="7" fill="#283658"/>
+        <use xlink:href="#fan" x="27" y="5" fill="#238f7d"/>
+        <use xlink:href="#fan" x="39" y="7" fill="#73333e"/>
+        <use xlink:href="#fan" x="49" y="8"/>
+        <use xlink:href="#fan" x="60" y="6" fill="#35486a"/>
+        <use xlink:href="#fan" x="71" y="7" fill="#347563"/>
+        <use xlink:href="#fan" x="83" y="8"/>
+        <use xlink:href="#fan" x="94" y="6" fill="#4a587c"/>
+        <use xlink:href="#fan" x="9" y="20" fill="#304869"/>
+        <use xlink:href="#fan" x="20" y="18" fill="#267457"/>
+        <use xlink:href="#fan" x="32" y="19"/>
+        <use xlink:href="#fan" x="48" y="20" fill="#cc464b"/>
+        <use xlink:href="#fan" x="59" y="19" fill="#254452"/>
+        <use xlink:href="#fan" x="73" y="18"/>
+        <use xlink:href="#fan" x="84" y="19" fill="#c17d35"/>
+        <use xlink:href="#fan" x="95" y="20" fill="#348772"/>
+      </g>
+    </pattern>
+    <pattern id="steps" width="25" height="5" patternUnits="userSpaceOnUse">
+      <path d="M0 2h25" stroke="#344457" stroke-width="4"/>
+    </pattern>
+    <pattern id="boards" width="530" height="18" patternUnits="userSpaceOnUse">
+      <rect width="530" height="18" fill="#152337"/>
+      <path fill="#94ecc5" d="M0 0h130v18H0z"/>
+      <path fill="#ffd974" d="M265 0h130v18H265z"/>
+      <g font-family="sans-serif" font-weight="900" font-size="12" text-anchor="middle" fill="#0b2836" letter-spacing="2">
+        <text x="65" y="13">★ ASTERIA</text>
+        <text x="197" y="13" fill="#f3f5e8" font-style="italic">/// SPRINT</text>
+        <text x="330" y="13">KICK OFF</text>
+        <text x="462" y="13" fill="#ff7976">◆ R O O K</text>
+      </g>
+    </pattern>
+    <g id="rail">
+      <rect width="1060" height="24" y="-3" fill="#0e1c29"/>
+      <rect width="1060" height="18" fill="url(#boards)"/>
+      <path d="M0 1h1060" stroke="#fff" opacity=".4"/>
+    </g>
+    <g id="bench">
+      <rect width="130" height="28" rx="6" fill="#102336"/>
+      <path d="M6 4h118v12H6z" fill="#43647b"/>
+      <path d="M6 4h118M6 16h118" stroke="#abc2d1" stroke-width="2"/>
+      <path d="M11 22h110" stroke="currentColor" stroke-dasharray="9 5" stroke-width="7"/>
+      <path d="M-8 22v13h146V22" stroke="#fff9" stroke-dasharray="4 3" fill="none"/>
+    </g>
+    <g id="end">
+      <path d="M22 30h25v640H22z" fill="#0e1c29"/>
+      <rect x="25" y="33" width="19" height="634" fill="url(#steps)"/>
+      <path d="M84 316l-37 10v72l37-8" fill="#08282d" opacity=".42"/>
+      <path d="M84 317l-32 6v66l32-6" fill="#eefaff" opacity=".27"/>
+      <path d="M84 317l-32 6v66l32-6z" fill="url(#mesh)" stroke="#d4e4ed" stroke-width="2"/>
+      <path d="M85 317H57v66h28" fill="none" stroke="#fff" stroke-width="3"/>
+      <path d="M57 317l-5 6m5 60-5 6" stroke="#fff" stroke-width="2"/>
+      <g fill="none" stroke="#fffde7" stroke-width="2.1" opacity=".86">
+        <path d="M84 171h162v358H84M84 269h54v162H84M246 286a90 81 0 0 1 0 128"/>
+        <path d="M94 49a10 10 0 0 1-10 10M94 651a10 10 0 0 0-10-10"/>
+        <circle cx="192" cy="350" r="2" fill="#fff"/>
+      </g>
+    </g>
+    <g id="flag">
+      <path d="M0 0l-11 5" stroke="#032c32" stroke-width="3" opacity=".5"/>
+      <path d="M0 0v-24" stroke="white" stroke-width="2.5"/>
+      <path d="M-1-25l-16 5 16 6" fill="#ffce41" stroke="#9d5524"/>
+    </g>
+  </defs>
+
+  <rect y="-35" width="1200" height="770" fill="url(#crowd)"/>
+  <path d="M150-35h24V0h-24zM410-35h24V0h-24zM766-35h24V0h-24zM1026-35h24V0h-24z" fill="url(#steps)"/>
+  <rect y="-35" width="1200" height="770" fill="#02102a" opacity=".36"/>
+  <rect x="42" y="10" width="1116" height="682" rx="24" fill="url(#turf)"/>
+  <rect x="42" y="10" width="1116" height="682" rx="24" fill="url(#stripes)"/>
+  <ellipse cx="288" cy="231" rx="361" ry="306" fill="url(#light)"/>
+  <ellipse cx="911" cy="473" rx="366" ry="306" fill="url(#light)"/>
+  <rect x="42" y="10" width="1116" height="682" rx="24" fill="url(#grass)" style="mix-blend-mode:overlay"/>
+  <rect x="42" y="10" width="1116" height="682" rx="24" fill="url(#shade)"/>
+  <path d="M45 15H1155V34L45 65ZM45 15L88 680H45Z" fill="#062035" opacity=".19"/>
+  <use xlink:href="#rail" x="70"/>
+  <use xlink:href="#rail" x="70" y="685"/>
+  <use xlink:href="#bench" x="432" y="665" color="#f6f7dd"/>
+  <use xlink:href="#bench" x="638" y="665" color="#ff6669"/>
+
+  <!-- The field occupies the same 7–93% of the 1200 × 700 stage as the players. -->
+  <g fill="none" stroke="#fffde7" stroke-width="2.1" opacity=".86">
+    <path d="M84 49h1032v602H84zM600 49v602"/>
+    <circle cx="600" cy="350" r="2.5" fill="white"/>
+  </g>
+  <use xlink:href="#end"/>
+  <use xlink:href="#end" transform="translate(1200 0) scale(-1 1)"/>
+  <use xlink:href="#flag" x="84" y="49"/>
+  <use xlink:href="#flag" x="84" y="651"/>
+  <use xlink:href="#flag" x="1116" y="49"/>
+  <use xlink:href="#flag" x="1116" y="651"/>
+</svg>
