@@ -4,6 +4,7 @@
     export let home: boolean;
     export let facingLeft: boolean;
     export let running: boolean;
+    export let cheering = false;
 
     const skin = ['#ffcc99', '#a85b32', '#e39962', '#ffb57d', '#75402f'];
     const hair = ['#3b2521', '#221d29', '#713c20', '#e8b44d'];
@@ -17,6 +18,7 @@
     class:home
     class:keeper
     class:running
+    class:cheering
     class:facingLeft
     style:--skin={skin[variant % skin.length]}
     style:--hair={hair[variant % hair.length]}
@@ -34,7 +36,11 @@
         </g>
     {/each}
     <g class="body">
-        <path fill="var(--skin)" d="M21 19l3 5 4-1 1 4-6 2-5-7z"/>
+        {#if cheering}
+            <path fill="var(--skin)" d="M20 18l6-3 1-6 4 1-1 8-7 5z"/>
+        {:else}
+            <path fill="var(--skin)" d="M21 19l3 5 4-1 1 4-6 2-5-7z"/>
+        {/if}
         <path fill="var(--shorts)" d="M9 25h14l1 6h-7l-1-2-1 2H8z"/>
         <path fill="var(--shirt)" d="M13 16l-6 3 3 5v3h13v-4l3-1-3-5-4-1z"/>
         <path fill="var(--trim)" stroke="none" d="M11 18l3-2 5 4 3-3 1 4-4 3z"/>
@@ -109,7 +115,15 @@
         transform-origin: 12px 19px;
     }
 
+    .cheering .arm {
+        transform: rotate(94deg);
+    }
+
     @media (prefers-reduced-motion: no-preference) {
+        .cheering {
+            animation: jump 550ms ease-out infinite alternate;
+        }
+
         .running .leg,
         .running .arm {
             animation: stride 310ms ease-in-out infinite alternate;
@@ -125,6 +139,11 @@
             animation: bounce 310ms ease-in-out infinite;
             animation-delay: inherit;
         }
+    }
+
+    @keyframes jump {
+        from { translate: 0 0; }
+        to { translate: 0 -24%; }
     }
 
     @keyframes stride {

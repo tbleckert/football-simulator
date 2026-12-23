@@ -775,11 +775,39 @@ dl {
     opacity: 0;
 }
 
-.timeline-visual > strong {
+.timeline-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 1.65rem;
     margin-top: 1rem;
     color: var(--coral);
     font-family: var(--mono);
     font-size: 0.8rem;
+}
+
+.replay-goal {
+    padding: 0.45rem 0.65rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: var(--ink);
+    color: var(--paper);
+    font: 700 0.7rem var(--mono);
+    text-transform: uppercase;
+}
+
+.replay-goal:hover {
+    background: var(--pitch);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .scoreline .scored {
+        animation: score-pop 500ms var(--ease-out);
+    }
+}
+
+@keyframes score-pop {
+    40% { transform: scale(1.12); color: var(--pitch); }
 }
 
 .intent-visual {

@@ -1,7 +1,7 @@
 <script lang="ts">
     import { createEventDispatcher } from 'svelte';
     import { Position } from '$simulator/enums/Position.ts';
-    import type { MatchSnapshot, MatchSnapshotPlayer } from '$simulator/RealTimeEngine.ts';
+    import type { MatchSnapshot, MatchSnapshotPlayer, TeamSide } from '$simulator/RealTimeEngine.ts';
     import Footballer from './Footballer.svelte';
     import { pitchXPercent as x, pitchYPercent as y } from './pitchGeometry';
 
@@ -11,6 +11,9 @@
     export let playing: boolean;
     export let speed: number;
     export let tickSeconds: number;
+    export let replay = false;
+    export let celebrating: TeamSide | undefined;
+    export let freeze = false;
 
     const dispatch = createEventDispatcher<{ selectPlayer: { id: string } }>();
 
@@ -25,14 +28,14 @@
         };
     }
 
-    function camera({ ball, phase }: MatchSnapshot, speed: number): string {
-        if (phase !== 'open_play' || speed > 45) {
+    function camera({ ball, phase }: MatchSnapshot, speed: number, replay: boolean): string {
+        if (!replay && (phase !== 'open_play' || speed > 45)) {
             return 'none';
         }
 
         // Anchor the zoom at the ball. Fast playback needs a wider, steadier frame.
         const danger = Math.max(0, Math.abs(ball.x / 105 - 0.5) * 4 - 1);
-        const zoom = (0.12 + 0.22 * danger) * Math.min(1, 5 / speed);
+        const zoom = replay ? 0.65 : (0.12 + 0.22 * danger) * Math.min(1, 5 / speed);
         const panX = (50 - x(ball.x)) * zoom;
         const panY = (50 - y(ball.y)) * zoom;
 
@@ -41,7 +44,7 @@
 </script>
 
 <div class="pitch stadium" style:--travel={playing ? `${Math.max(32, tickSeconds * 1000 / speed)}ms` : '0ms'}>
-    <div class="stage" class:playing style:transform={camera(snapshot, speed)}>
+    <div class="stage" class:playing inert={replay} style:transform={camera(snapshot, speed, replay)}>
         {#each [8, 24, 31, 53, 71, 83, 94] as position}
             <span
                 class="scarf"
@@ -71,7 +74,8 @@
                     home={player.teamSide === 'home'}
                     keeper={player.role === Position.GK}
                     facingLeft={motion.facingLeft}
-                    running={playing && motion.moving}
+                    running={playing && !freeze && motion.moving}
+                    cheering={celebrating === player.teamSide}
                 />
             </button>
         {/each}
@@ -83,6 +87,7 @@
             aria-hidden="true"
         ></div>
     </div>
+    <slot />
 </div>
 
 <style>
@@ -96,6 +101,7 @@
     .stage {
         position: absolute;
         inset: calc(5% / 1.1) 0;
+        isolation: isolate;
         transition: transform 320ms ease-out;
     }
 
@@ -120,6 +126,10 @@
 
     .stage:has(:focus-visible) {
         transform: none !important;
+    }
+
+    .stage:not(.playing) :global(.cheering) {
+        animation-play-state: paused;
     }
 
     .scarf {

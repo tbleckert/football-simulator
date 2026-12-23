@@ -6,6 +6,8 @@
         Tactics,
         TacticalStyle,
     } from '$simulator/RealTimeEngine.ts';
+    import GoalBroadcast from './GoalBroadcast.svelte';
+    import { celebrationSeconds, highlightFrame, highlightSeconds, nextGoal, type GoalHighlight } from './highlight';
     import Crest from './Crest.svelte';
     import Stadium from './Stadium.svelte';
     import Pitch from './Pitch.svelte';
@@ -63,6 +65,8 @@
     let frameHandle = 0;
     let selectedPlayerId = '';
     let tacticalView = false;
+    let highlight: GoalHighlight | null = null;
+    let pitchPanel: HTMLElement;
     let isFullscreen = false;
     let tacticalChanges: ScheduledTacticalChange[] = [];
     let tacticsOpen = false;
@@ -71,6 +75,8 @@
     let tacticsView: 'plan' | 'squad' = 'plan';
 
     $: snapshot = snapshots[index] as MatchSnapshot;
+    $: clip = highlight ? highlightFrame(highlight, snapshots, simulation.engine.tickSeconds) : null;
+    $: phaseText = clip ? (clip.phase === 'celebration' ? 'Goal!' : 'Instant replay') : phaseLabel(snapshot.phase);
     $: elapsedEvents = eventsUntil(events, snapshot);
     $: report = reportFor(events, snapshot, snapshots);
     $: goals = formatScoreSheet(elapsedEvents);
@@ -122,6 +128,7 @@
     }
 
     function newMatch(): void {
+        highlight = null;
         simulation = createSimulation();
         snapshots = simulation.snapshots;
         events = simulation.events;
@@ -137,9 +144,26 @@
         tacticsView = 'plan';
     }
 
-    function scrub(): void {
+    function scrub(event: Event): void {
+        highlight = null;
+        index = (event.currentTarget as HTMLInputElement).valueAsNumber;
         playing = false;
         preciseIndex = index;
+    }
+
+    function replayGoal(goal: RealTimeMatchEvent): void {
+        highlight = { goal, index: snapshotIndexAt(goal.time), elapsed: celebrationSeconds, resume: playing };
+        pitchPanel.scrollIntoView({ block: 'nearest' });
+        playing = true;
+        lastFrameTime = 0;
+    }
+
+    function endHighlight(): void {
+        if (highlight) {
+            playing = playing && highlight.resume;
+            highlight = null;
+            lastFrameTime = 0;
+        }
     }
 
     function advanceSimulation(deltaSeconds: number): void {
@@ -147,8 +171,29 @@
             return;
         }
 
+        if (highlight) {
+            highlight.elapsed += deltaSeconds;
+
+            if (highlight.elapsed >= highlightSeconds) {
+                endHighlight();
+            }
+            return;
+        }
+
         preciseIndex += deltaSeconds * speed / simulation.engine.tickSeconds;
-        index = Math.min(snapshots.length - 1, Math.floor(preciseIndex));
+        const nextIndex = Math.min(snapshots.length - 1, Math.floor(preciseIndex));
+
+        if (!tacticalView) {
+            highlight = nextGoal(snapshots, index, nextIndex);
+
+            if (highlight) {
+                index = highlight.index;
+                preciseIndex = index;
+                return;
+            }
+        }
+
+        index = nextIndex;
 
         if (
             index >= snapshots.length - 1
@@ -243,6 +288,7 @@
             return;
         }
 
+        highlight = null;
         index = snapshotIndexAt(goal.time);
         preciseIndex = index;
         playing = false;
@@ -253,6 +299,7 @@
             return;
         }
 
+        highlight = null;
         playing = false;
         draftStyle = activeTactics.style;
         draftFormation = activeTactics.formation;
@@ -318,6 +365,11 @@
             return;
         }
 
+        if (event.key === 'Escape' && highlight) {
+            endHighlight();
+            return;
+        }
+
         if (target?.matches('button, input, select, textarea')) {
             return;
         }
@@ -348,6 +400,12 @@
         return JSON.stringify({
             coordinateSystem: 'Pitch origin is top-left; x runs 0-105 left-to-right and y runs 0-68 top-to-bottom.',
             mode: playing ? 'playing' : 'paused',
+            highlight: highlight && clip ? {
+                phase: clip.phase,
+                scorer: highlight.goal.player?.info.name,
+                goalTime: highlight.goal.time,
+                ball: clip.snapshot.ball,
+            } : null,
             time: snapshot.time,
             period: snapshot.period,
             phase: snapshot.phase,
@@ -443,22 +501,39 @@
 
 <main class="game-shell">
     <div class="game-board">
-        <section class="panel pitch-panel" aria-label="Live match pitch">
+        <section class="panel pitch-panel" aria-label="Live match pitch" bind:this={pitchPanel}>
             {#if tacticalView}
                 <Pitch {snapshot} {selectedPlayerId} on:selectPlayer={selectPlayer} />
                 <div class="pitch-team-label" aria-label={`You control ${simulation.homeTeam.name}`}>
                     <i></i><span>Your team · {homeAbbreviation}</span>
                 </div>
             {:else}
-                <Stadium
-                    {snapshot}
-                    previous={snapshots[index - 1]}
-                    {selectedPlayerId}
-                    {playing}
-                    {speed}
-                    tickSeconds={simulation.engine.tickSeconds}
-                    on:selectPlayer={selectPlayer}
-                />
+                {#key clip?.phase}
+                    <Stadium
+                        snapshot={clip?.snapshot ?? snapshot}
+                        previous={clip ? clip.previous : snapshots[index - 1]}
+                        selectedPlayerId={highlight?.goal.playerId ?? selectedPlayerId}
+                        {playing}
+                        speed={clip?.speed ?? speed}
+                        tickSeconds={simulation.engine.tickSeconds}
+                        replay={Boolean(clip)}
+                        celebrating={clip?.phase === 'celebration' ? highlight?.goal.teamSide : undefined}
+                        freeze={clip?.final}
+                        on:selectPlayer={selectPlayer}
+                    >
+                        {#if highlight && clip}
+                            <GoalBroadcast
+                                goal={highlight.goal}
+                                replay={clip.phase === 'replay'}
+                                progress={clip.progress}
+                                {playing}
+                                {homeAbbreviation}
+                                {awayAbbreviation}
+                                on:skip={endHighlight}
+                            />
+                        {/if}
+                    </Stadium>
+                {/key}
             {/if}
         </section>
 
@@ -473,14 +548,16 @@
                     <small>Your team</small>
                     <b><Crest home={true} />{homeAbbreviation}</b>
                 </span>
-                <strong>{snapshot.score.home} — {snapshot.score.away}</strong>
+                {#key snapshot.score.home + snapshot.score.away}
+                    <strong class:scored={clip?.phase === 'celebration'}>{snapshot.score.home} — {snapshot.score.away}</strong>
+                {/key}
                 <span class="score-team opponent-score-team">
                     <small>Opponent</small>
                     <b>{awayAbbreviation}<Crest home={false} /></b>
                 </span>
             </div>
 
-            <div class="phase"><span></span>{phaseLabel(snapshot.phase)}</div>
+            <div class="phase"><span></span>{phaseText}</div>
 
             <ol class="live-events" aria-label="Latest notable events">
                 {#each recentEvents as event}
@@ -553,11 +630,21 @@
                         type="range"
                         min="0"
                         max={snapshots.length - 1}
-                        bind:value={index}
+                        value={index}
                         on:input={scrub}
                         aria-label="Match timeline"
                     >
-                    <strong>{matchStatus(snapshot)}</strong>
+                    <div class="timeline-status">
+                        <strong>{matchStatus(snapshot)}</strong>
+                        {#if goals.length && !tacticalView}
+                            <button
+                                type="button"
+                                class="replay-goal"
+                                disabled={Boolean(highlight)}
+                                on:click={() => replayGoal(goals[goals.length - 1])}
+                            >↻ Replay goal</button>
+                        {/if}
+                    </div>
                 </div>
             </article>
 
@@ -630,7 +717,10 @@
                 aria-label="Tactical view"
                 title="Tactical view"
                 aria-pressed={tacticalView}
-                on:click={() => tacticalView = !tacticalView}
+                on:click={() => {
+                    endHighlight();
+                    tacticalView = !tacticalView;
+                }}
             >
                 <svg width="22" height="16" viewBox="0 0 22 16" stroke="currentColor" fill="none" stroke-width="1.5" aria-hidden="true">
                     <rect x="1" y="1" width="20" height="14" rx="2"/>
