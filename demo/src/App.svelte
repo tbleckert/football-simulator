@@ -1,11 +1,17 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { onMount, tick } from 'svelte';
     import type {
         MatchSnapshot,
         RealTimeMatchEvent,
         Tactics,
         TacticalStyle,
     } from '$simulator/RealTimeEngine.ts';
+    import {
+        ChevronDown, Clapperboard, Football, Goal, Maximize, Minimize, PanelRight, Pause, Play,
+        RotateCcw, Shuffle, SlidersHorizontal, X,
+    } from '@lucide/svelte';
+    import MatchEvent, { isFeatured } from './MatchEvent.svelte';
+    import MatchPanel, { formations } from './MatchPanel.svelte';
     import GoalBroadcast from './GoalBroadcast.svelte';
     import { celebrationSeconds, highlightFrame, highlightSeconds, nextGoal, type GoalHighlight } from './highlight';
     import Crest from './Crest.svelte';
@@ -13,6 +19,7 @@
     import Pitch from './Pitch.svelte';
     import SquadView from './SquadView.svelte';
     import {
+        awayStartingTactics,
         createSimulation,
         eventsUntil,
         formatScoreSheet,
@@ -30,20 +37,6 @@
         render_game_to_text?: () => string;
     };
 
-    const featuredEventTypes = new Set([
-        'goal',
-        'shot',
-        'save',
-        'miss',
-        'blocked_shot',
-        'offside',
-        'yellow_card',
-        'red_card',
-        'substitution',
-        'foul',
-        'tactical_change',
-    ]);
-
     const tacticalStyles: TacticalStyle[] = [
         'balanced',
         'possession',
@@ -52,7 +45,6 @@
         'low_block',
         'high_press',
     ];
-    const formations = ['4-4-2', '4-3-3', '4-2-3-1'];
 
     let simulation: Simulation = createSimulation();
     let snapshots = simulation.snapshots;
@@ -65,34 +57,35 @@
     let frameHandle = 0;
     let selectedPlayerId = '';
     let tacticalView = false;
+    let cinema = false;
+    let detailsOpen = false;
+    let detailsButton: HTMLButtonElement;
+    let matchPanel: HTMLElement;
     let highlight: GoalHighlight | null = null;
     let pitchPanel: HTMLElement;
     let isFullscreen = false;
     let tacticalChanges: ScheduledTacticalChange[] = [];
     let tacticsOpen = false;
+    let closeTacticsButton: HTMLButtonElement;
+    let tacticsTrigger: HTMLElement | null;
     let draftStyle: TacticalStyle = homeStartingTactics.style;
     let draftFormation = homeStartingTactics.formation;
     let tacticsView: 'plan' | 'squad' = 'plan';
 
     $: snapshot = snapshots[index] as MatchSnapshot;
     $: clip = highlight ? highlightFrame(highlight, snapshots, simulation.engine.tickSeconds) : null;
-    $: phaseText = clip ? (clip.phase === 'celebration' ? 'Goal!' : 'Instant replay') : phaseLabel(snapshot.phase);
     $: elapsedEvents = eventsUntil(events, snapshot);
     $: report = reportFor(events, snapshot, snapshots);
     $: goals = formatScoreSheet(elapsedEvents);
     $: selectedPlayer = snapshot.players.find((player) => player.id === selectedPlayerId)
         || snapshot.players.find((player) => player.id === snapshot.ball.ownerId)
         || snapshot.players[0];
-    $: notableEvents = elapsedEvents.filter((event) => featuredEventTypes.has(event.type));
-    $: recentEvents = (notableEvents.length ? notableEvents : elapsedEvents).slice(-3).reverse();
+    $: notableEvents = elapsedEvents.filter(isFeatured).reverse();
+    $: recentEvents = notableEvents.length ? notableEvents.slice(0, 3) : elapsedEvents.slice(-3).reverse();
+    $: momentum = elapsedEvents.filter((event) => event.teamSide).slice(-22);
     $: controlledSquad = squadStats(simulation.homeTeam.players, snapshot, elapsedEvents, 'home');
     $: homeAbbreviation = teamAbbreviation(simulation.homeTeam.name);
     $: awayAbbreviation = teamAbbreviation(simulation.awayTeam.name);
-    $: possessionTotal = report.home.possession + report.away.possession;
-    $: homePossession = snapshot.time > 0 && possessionTotal > 0
-        ? report.home.possession / possessionTotal
-        : 0.5;
-    $: momentumEvents = elapsedEvents.filter((event) => event.teamSide).slice(-22);
     $: timelineEndTime = snapshots[snapshots.length - 1]?.time || simulation.engine.matchLengthSeconds;
     $: activeTactics = tacticsAt(snapshot.time);
     $: draftPreset = tacticalPresets[draftStyle];
@@ -101,15 +94,8 @@
         : { formation: draftFormation, ...draftPreset.tactics };
     $: tacticalDraftChanged = draftStyle !== activeTactics.style
         || draftFormation !== activeTactics.formation;
-    $: intentTarget = selectedPlayer
-        ? {
-            x: clamp(30, 88, 54 + (selectedPlayer.currentIntent.target.x - selectedPlayer.x) * 1.35),
-            y: clamp(10, 52, 30 + (selectedPlayer.currentIntent.target.y - selectedPlayer.y) * 0.8),
-        }
-        : { x: 78, y: 20 };
-
-    function clamp(minimum: number, maximum: number, value: number): number {
-        return Math.min(maximum, Math.max(minimum, value));
+    $: if (highlight && detailsOpen) {
+        closeDetails();
     }
 
     function tacticsAt(time: number): Tactics {
@@ -218,40 +204,6 @@
         frameHandle = requestAnimationFrame(frame);
     }
 
-    function eventLabel(event: RealTimeMatchEvent): string {
-        if (event.type === 'tactical_change') {
-            const style = event.outcome?.replace('manager_', '') as TacticalStyle | undefined;
-            const label = style && tacticalPresets[style]
-                ? tacticalPresets[style].label
-                : 'New instructions';
-
-            return `${homeAbbreviation} switch · ${label}`;
-        }
-
-        if (event.type === 'substitution') {
-            return `${event.secondaryPlayer?.info.name || 'Player'} → ${event.player?.info.name || 'Substitute'}`;
-        }
-
-        if (event.type === 'offside') {
-            return `${event.player?.info.name || 'Player'} caught offside`;
-        }
-
-        const player = event.player?.info.name || event.teamSide || 'Match';
-        return `${player} · ${event.type.replace(/_/g, ' ')}`;
-    }
-
-    function eventDetail(event: RealTimeMatchEvent): string {
-        if (event.type === 'tactical_change') {
-            return tacticsAt(event.time).formation;
-        }
-
-        if (event.chanceQuality !== undefined) {
-            return `${Math.round(event.chanceQuality * 100)}% chance`;
-        }
-
-        return (event.outcome || event.activeAttackPattern || 'match event').replace(/_/g, ' ');
-    }
-
     function matchStatus(currentSnapshot: MatchSnapshot): string {
         if (currentSnapshot.period === 'ended') {
             return 'Full time';
@@ -264,20 +216,8 @@
         return currentSnapshot.time > 0 ? formatTime(currentSnapshot.time) : '00:00';
     }
 
-    function phaseLabel(phase: MatchSnapshot['phase']): string {
-        return phase.replace(/_/g, ' ');
-    }
-
     function teamAbbreviation(name: string): string {
         return name.slice(0, 3).toUpperCase();
-    }
-
-    function pitchX(value: number): number {
-        return value / 105 * 100;
-    }
-
-    function pitchY(value: number): number {
-        return value / 68 * 100;
     }
 
     function snapshotIndexAt(time: number): number {
@@ -298,6 +238,13 @@
         playing = false;
     }
 
+    function closeDetails(): void {
+        if (matchPanel.contains(document.activeElement)) {
+            detailsButton.focus({ preventScroll: true });
+        }
+        detailsOpen = false;
+    }
+
     function openTactics(): void {
         if (snapshot.period === 'ended') {
             return;
@@ -308,11 +255,14 @@
         draftStyle = activeTactics.style;
         draftFormation = activeTactics.formation;
         tacticsView = 'plan';
+        tacticsTrigger = document.activeElement as HTMLElement;
         tacticsOpen = true;
+        void tick().then(() => closeTacticsButton.focus());
     }
 
     function closeTactics(): void {
         tacticsOpen = false;
+        void tick().then(() => tacticsTrigger?.focus());
     }
 
     function applyTactics(): void {
@@ -345,7 +295,7 @@
         preciseIndex = index;
         playing = false;
         lastFrameTime = 0;
-        tacticsOpen = false;
+        closeTactics();
     }
 
     function selectPlayer(event: CustomEvent<{ id: string }>): void {
@@ -364,7 +314,7 @@
     function handleKeydown(event: KeyboardEvent): void {
         const target = event.target as HTMLElement | null;
 
-        if (event.key === 'Escape' && tacticsOpen) {
+        if (tacticsOpen && (event.key === 'Escape' || event.key.toLowerCase() === 't')) {
             closeTactics();
             return;
         }
@@ -374,7 +324,12 @@
             return;
         }
 
-        if (target?.matches('button, input, select, textarea')) {
+        if (event.key === 'Escape' && detailsOpen) {
+            closeDetails();
+            return;
+        }
+
+        if (tacticsOpen || target?.matches('button, input, select, textarea')) {
             return;
         }
 
@@ -387,16 +342,12 @@
             newMatch();
         }
 
-        if (event.key.toLowerCase() === 'f') {
+        if (event.key.toLowerCase() === 'f' && document.fullscreenEnabled) {
             void toggleFullscreen();
         }
 
         if (event.key.toLowerCase() === 't') {
-            if (tacticsOpen) {
-                closeTactics();
-            } else {
-                openTactics();
-            }
+            openTactics();
         }
     }
 
@@ -504,8 +455,38 @@
 </svelte:head>
 
 <main class="game-shell">
-    <div class="game-board">
-        <section class="panel pitch-panel" aria-label="Live match pitch" bind:this={pitchPanel}>
+    <div class="game-board" class:cinema inert={tacticsOpen}>
+        <header class="scoreline" class:hidden={cinema && highlight !== null}>
+            <div class="club home-club">
+                <Crest home={true} />
+                <div>
+                    <h2>{simulation.homeTeam.name}</h2><b>{homeAbbreviation}</b>
+                    <small>Your team · {activeTactics.formation}</small>
+                </div>
+            </div>
+            <div class="result">
+                {#key snapshot.score.home + snapshot.score.away}
+                    <div class:scored={clip?.phase === 'celebration'}>
+                        {snapshot.score.home} <span>–</span> {snapshot.score.away}
+                    </div>
+                {/key}
+                <time title={snapshot.phase.replace(/_/g, ' ')}>
+                    <i></i>{matchStatus(snapshot)}
+                    {#if snapshot.period !== 'ended' && snapshot.phase !== 'half_time'}
+                        <span>{snapshot.period}H</span>
+                    {/if}
+                </time>
+            </div>
+            <div class="club away-club">
+                <Crest home={false} />
+                <div>
+                    <h2>{simulation.awayTeam.name}</h2><b>{awayAbbreviation}</b>
+                    <small>Away · {awayStartingTactics.formation}</small>
+                </div>
+            </div>
+        </header>
+
+        <section class="pitch-panel" aria-label="Live match pitch" bind:this={pitchPanel}>
             {#if tacticalView}
                 <Pitch {snapshot} {selectedPlayerId} on:selectPlayer={selectPlayer} />
                 <div class="pitch-team-label" aria-label={`You control ${simulation.homeTeam.name}`}>
@@ -539,96 +520,22 @@
                     </Stadium>
                 {/key}
             {/if}
+            {#if !clip && selectedPlayer?.id === selectedPlayerId}
+                <button class="player-info" title="Clear selection" on:click={() => selectedPlayerId = ''}>
+                    <Crest home={selectedPlayer.teamSide === 'home'} />
+                    {selectedPlayer.playerNumber} · {selectedPlayer.playerName}
+                    <span>{selectedPlayer.currentIntent.type.replace(/_/g, ' ')}</span>
+                    <X size={15} />
+                </button>
+            {/if}
         </section>
 
-        <aside class="panel match-rail" aria-label="Live match score and events">
-            <div class="match-clock">
-                <span>{matchStatus(snapshot)}</span>
-                <small>{snapshot.period === 'ended' ? 'Match complete' : `Period ${snapshot.period}`}</small>
-            </div>
-
-            <div class="scoreline" aria-label={`You control ${simulation.homeTeam.name}. ${simulation.homeTeam.name} ${snapshot.score.home}, ${simulation.awayTeam.name} ${snapshot.score.away}`}>
-                <span class="score-team controlled-score-team">
-                    <small>Your team</small>
-                    <b><Crest home={true} />{homeAbbreviation}</b>
-                </span>
-                {#key snapshot.score.home + snapshot.score.away}
-                    <strong class:scored={clip?.phase === 'celebration'}>{snapshot.score.home} — {snapshot.score.away}</strong>
-                {/key}
-                <span class="score-team opponent-score-team">
-                    <small>Opponent</small>
-                    <b>{awayAbbreviation}<Crest home={false} /></b>
-                </span>
-            </div>
-
-            <div class="phase"><span></span>{phaseText}</div>
-
-            <ol class="live-events" aria-label="Latest notable events">
-                {#each recentEvents as event}
-                    <li>
-                        <time>{Math.floor(event.time / 60)}'</time>
-                        <span class:home={event.teamSide === 'home'} class:away={event.teamSide === 'away'} class="event-dot"></span>
-                        <div>
-                            <strong>{eventLabel(event)}</strong>
-                            <small>{eventDetail(event)}</small>
-                        </div>
-                    </li>
-                {:else}
-                    <li class="empty-event">
-                        <time>00'</time>
-                        <span class="event-dot home"></span>
-                        <div>
-                            <strong>Waiting for kickoff</strong>
-                            <small>The match is ready</small>
-                        </div>
-                    </li>
-                {/each}
-            </ol>
-
-            <div class="rail-metric possession-metric">
-                <div class="metric-label">
-                    <span>Possession</span>
-                    <span>{Math.round(homePossession * 100)} / {Math.round((1 - homePossession) * 100)}</span>
-                </div>
-                <div class="possession-bar" aria-hidden="true">
-                    <span style:width={`${homePossession * 100}%`}></span>
-                </div>
-            </div>
-
-            <div class="rail-metric momentum-metric">
-                <div class="metric-label"><span>Momentum</span><span>Last 22 events</span></div>
-                <div class="momentum-bars" aria-hidden="true">
-                    {#each momentumEvents as event, eventIndex}
-                        <span
-                            class:away={event.teamSide === 'away'}
-                            style:height={`${32 + ((eventIndex * 17) % 58)}%`}
-                        ></span>
-                    {/each}
-                </div>
-            </div>
-        </aside>
-
-        <section class="support-grid" aria-label="Match analysis">
-            <article class="panel timeline-card">
-                <header>
-                    <h2>Events</h2>
-                    <span>{goals.length} {goals.length === 1 ? 'goal' : 'goals'}</span>
-                </header>
-                <div class="timeline-visual">
-                    <div class="timeline-scale"><span>0'</span><span>HT</span><span>FT</span></div>
-                    <div class="timeline-line">
-                        {#each goals as goal, goalIndex}
-                            <button
-                                type="button"
-                                class="goal-marker"
-                                class:away={goal.teamSide === 'away'}
-                                style:left={`${goal.time / timelineEndTime * 100}%`}
-                                aria-label={`Jump to goal at ${formatTime(goal.time)}`}
-                                on:click={() => jumpToGoal(goalIndex)}
-                            >●</button>
-                        {/each}
-                        <span class="current-marker" style:left={`${snapshot.time / timelineEndTime * 100}%`}></span>
-                    </div>
+        <footer class="playback" aria-label="Match controls">
+            <div class="timeline">
+                <span>0′</span>
+                <div class="rail">
+                    <div class="timeline-progress" style:width={`${snapshot.time / timelineEndTime * 100}%`}></div>
+                    <span class="half"></span>
                     <input
                         class="timeline-input"
                         type="range"
@@ -637,124 +544,141 @@
                         value={index}
                         on:input={scrub}
                         aria-label="Match timeline"
+                        aria-valuetext={formatTime(snapshot.time)}
                     >
-                    <div class="timeline-status">
-                        <strong>{matchStatus(snapshot)}</strong>
-                        {#if goals.length && !tacticalView}
-                            <button
-                                type="button"
-                                class="replay-goal"
-                                aria-disabled={Boolean(highlight)}
-                                on:click={() => replayGoal(goals[goals.length - 1])}
-                            >↻ Replay goal</button>
-                        {/if}
-                    </div>
+                    {#each goals as goal, goalIndex}
+                        <button
+                            class="goal-marker"
+                            class:coral={goal.teamSide === 'away'}
+                            style:left={`${goal.time / timelineEndTime * 100}%`}
+                            aria-label={`Jump to goal at ${formatTime(goal.time)}`}
+                            title={`${formatTime(goal.time)} · ${goal.player?.info.name}`}
+                            on:click={() => jumpToGoal(goalIndex)}
+                        ><Football /></button>
+                    {/each}
                 </div>
-            </article>
-
-            <article class="panel intent-card">
-                <header>
-                    <h2>Player intent</h2>
-                    <span>{selectedPlayer?.currentIntent.type.replace(/_/g, ' ')}</span>
-                </header>
-                <div class="intent-visual">
-                    <div class="selected-player-badge">
-                        <strong>{selectedPlayer?.playerNumber}</strong>
-                        <span>{selectedPlayer?.playerName}</span>
-                    </div>
-                    <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
-                        <defs>
-                            <marker id="intent-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-                                <path d="M0,0 L6,3 L0,6 Z"></path>
-                            </marker>
-                        </defs>
-                        <path d={`M24 30 Q48 ${intentTarget.y} ${intentTarget.x} ${intentTarget.y}`} marker-end="url(#intent-arrow)"></path>
-                        <circle cx={intentTarget.x} cy={intentTarget.y} r="3"></circle>
-                    </svg>
-                </div>
-            </article>
-
-            <article class="panel shape-card">
-                <header>
-                    <h2>Match shape</h2>
-                    <span>{snapshot.possession.teamSide ? `${snapshot.possession.teamSide} ball` : 'contested'}</span>
-                </header>
-                <div class="shape-visual" aria-label="Current team shapes">
-                    <div class="mini-pitch">
-                        {#each snapshot.players.filter((player) => player.teamSide === 'home') as player}
-                            <span class="home" style:left={`${pitchX(player.x)}%`} style:top={`${pitchY(player.y)}%`}></span>
+                <span>FT</span>
+            </div>
+            <div class="buttons">
+                <button id="play-button" class="primary" aria-label={playing ? 'Pause' : 'Play'} on:click={togglePlay}>
+                    {#if playing}<Pause fill="currentColor" />{:else}<Play fill="currentColor" />{/if}
+                </button>
+                <label class="speed">
+                    {speed}× <ChevronDown size={14} />
+                    <select bind:value={speed} aria-label="Match speed">
+                        {#each [1, 5, 15, 45, 90, 180] as rate}
+                            <option value={rate}>{rate}×</option>
                         {/each}
-                    </div>
-                    <div class="shape-divider"></div>
-                    <div class="mini-pitch">
-                        {#each snapshot.players.filter((player) => player.teamSide === 'away') as player}
-                            <span class="away" style:left={`${100 - pitchX(player.x)}%`} style:top={`${pitchY(player.y)}%`}></span>
-                        {/each}
-                    </div>
-                </div>
-            </article>
-        </section>
-
-        <footer class="panel control-bar" aria-label="Match controls">
-            <button id="play-button" type="button" class="icon-control" on:click={togglePlay}>
-                <span aria-hidden="true">{playing ? 'Ⅱ' : '▶'}</span>
-                <span>{playing ? 'Pause' : 'Play'}</span>
-            </button>
-            <span class="control-divider"></span>
-            <button id="new-match" type="button" on:click={newMatch}>New match</button>
-            <span class="control-divider"></span>
-            <label>
-                <span>Speed</span>
-                <select bind:value={speed} aria-label="Match speed">
-                    <option value={1}>1x</option>
-                    <option value={5}>5x</option>
-                    <option value={15}>15x</option>
-                    <option value={45}>45x</option>
-                    <option value={90}>90x</option>
-                    <option value={180}>180x</option>
-                </select>
-            </label>
-            <span class="control-divider"></span>
-            <button
-                type="button"
-                class="view-toggle"
-                aria-label="Tactical view"
-                title="Tactical view"
-                aria-pressed={tacticalView}
-                on:click={() => {
-                    endHighlight();
-                    tacticalView = !tacticalView;
-                }}
-            >
-                <svg width="22" height="16" viewBox="0 0 22 16" stroke="currentColor" fill="none" stroke-width="1.5" aria-hidden="true">
-                    <rect x="1" y="1" width="20" height="14" rx="2"/>
-                    <path d="M11 1v14M1 5h3v6H1m20 0h-3V5h3"/>
-                    <circle cx="11" cy="8" r="3"/>
-                </svg>
-                <span>Tactical view</span>
-            </button>
-            <span class="control-divider"></span>
-            <button
-                id="tactics-button"
-                type="button"
-                class="tactics-control"
-                disabled={snapshot.period === 'ended'}
-                on:click={openTactics}
-            >
-                <span class="tactics-prefix">{homeAbbreviation} tactics ·&nbsp;</span>{tacticalPresets[activeTactics.style].label} <kbd>T</kbd>
-            </button>
-            <span class="control-divider seed-divider"></span>
-            <span class="seed">Seed {String(simulation.seed).padStart(10, '0')}</span>
-            <button type="button" class="fullscreen-control" on:click={() => void toggleFullscreen()}>
-                {isFullscreen ? 'Exit fullscreen' : 'Fullscreen'} <kbd>F</kbd>
-            </button>
+                    </select>
+                </label>
+                <span class="divider"></span>
+                {#if goals.length && !tacticalView}
+                    <button
+                        class="replay-goal"
+                        title="Replay goal"
+                        aria-label="Replay goal"
+                        aria-disabled={Boolean(highlight)}
+                        on:click={() => replayGoal(goals[goals.length - 1])}
+                    ><RotateCcw /><span>Replay</span></button>
+                {/if}
+                <button id="new-match" aria-label="New match" title="New match (N)" on:click={newMatch}>
+                    <Shuffle /><span>New match</span>
+                </button>
+                <span class="space"></span>
+                <button
+                    class="view-toggle"
+                    aria-label="Tactical view"
+                    title="Tactical view"
+                    aria-pressed={tacticalView}
+                    on:click={() => {
+                        endHighlight();
+                        tacticalView = !tacticalView;
+                    }}
+                ><Goal /><span>Board view</span></button>
+                <button
+                    aria-pressed={cinema}
+                    title={cinema ? 'Back to Matchday' : 'Cinema mode'}
+                    aria-label="Cinema mode"
+                    on:click={() => {
+                        cinema = !cinema;
+                        detailsOpen = false;
+                    }}
+                ><Clapperboard /><span>Cinema</span></button>
+                {#if cinema}
+                    <button
+                        bind:this={detailsButton}
+                        aria-label="Match details"
+                        title="Match details"
+                        aria-expanded={detailsOpen}
+                        aria-disabled={Boolean(highlight)}
+                        on:click={() => {
+                            if (!highlight) {
+                                detailsOpen = !detailsOpen;
+                            }
+                        }}
+                    ><PanelRight /></button>
+                {/if}
+                {#if document.fullscreenEnabled}
+                    <button
+                        class="fullscreen-control"
+                        aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                        title="Toggle fullscreen (F)"
+                        on:click={() => void toggleFullscreen()}
+                    >{#if isFullscreen}<Minimize />{:else}<Maximize />{/if}</button>
+                {/if}
+                <button
+                    id="tactics-button"
+                    class="tune"
+                    title="Tactics (T)"
+                    aria-label="Tactics"
+                    disabled={snapshot.period === 'ended'}
+                    on:click={openTactics}
+                ><SlidersHorizontal /><span>Tactics</span></button>
+            </div>
         </footer>
+
+        {#if cinema}
+            {#if notableEvents.length}
+                <MatchEvent
+                    ticker
+                    event={notableEvents[0]}
+                    replayable={!tacticalView}
+                    replaying={Boolean(highlight)}
+                    replay={replayGoal}
+                />
+            {:else}
+                <div class="ticker"><Football size={18} />{snapshot.time ? 'Match underway' : 'Ready for kickoff'}</div>
+            {/if}
+        {/if}
+
+        <aside
+            bind:this={matchPanel}
+            class="match-panel"
+            class:hidden={cinema && !detailsOpen}
+            aria-label="Match details"
+        >
+            <MatchPanel
+                {snapshot}
+                {report}
+                {momentum}
+                seed={simulation.seed}
+                events={notableEvents}
+                tactics={activeTactics}
+                homeName={simulation.homeTeam.name}
+                awayName={simulation.awayTeam.name}
+                bind:selectedPlayerId
+                replayable={!tacticalView}
+                replaying={Boolean(highlight)}
+                replay={replayGoal}
+                {openTactics}
+            />
+        </aside>
     </div>
 
     {#if tacticsOpen}
         <div class="tactics-backdrop">
             <div
-                class="panel tactics-panel"
+                class="tactics-panel"
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="tactics-title"
@@ -781,7 +705,7 @@
                                 on:click={() => tacticsView = 'squad'}
                             >Squad · 22</button>
                         </div>
-                        <button type="button" class="close-tactics" aria-label="Close tactics" on:click={closeTactics}>×</button>
+                        <button type="button" class="close-tactics" bind:this={closeTacticsButton} aria-label="Close tactics" on:click={closeTactics}>×</button>
                     </div>
                 </header>
 

@@ -59,6 +59,9 @@
     "access": "public"
   },
   "devDependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@lucide/svelte": "^1.95.0",
     "@microsoft/api-extractor": "^7.61.0",
     "@sveltejs/ts-content-mapper": "^0.2.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
