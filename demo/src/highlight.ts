@@ -8,6 +8,8 @@ export interface GoalHighlight {
 }
 
 export const celebrationSeconds = 2.4;
+// Keep automatic highlights short. Use only the last 5.25 seconds before the
+// goal, since the engine's full replayWindow also includes the next kickoff.
 const buildupSeconds = 4;
 const slowMotionSeconds = 1.25;
 const buildupSpeed = 2;

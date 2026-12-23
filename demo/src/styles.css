@@ -800,6 +800,11 @@ dl {
     background: var(--pitch);
 }
 
+.replay-goal[aria-disabled="true"] {
+    background: #66655f;
+    cursor: not-allowed;
+}
+
 @media (prefers-reduced-motion: no-preference) {
     .scoreline .scored {
         animation: score-pop 500ms var(--ease-out);

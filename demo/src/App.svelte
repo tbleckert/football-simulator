@@ -152,6 +152,10 @@
     }
 
     function replayGoal(goal: RealTimeMatchEvent): void {
+        if (highlight) {
+            return;
+        }
+
         highlight = { goal, index: snapshotIndexAt(goal.time), elapsed: celebrationSeconds, resume: playing };
         pitchPanel.scrollIntoView({ block: 'nearest' });
         playing = true;
@@ -640,7 +644,7 @@
                             <button
                                 type="button"
                                 class="replay-goal"
-                                disabled={Boolean(highlight)}
+                                aria-disabled={Boolean(highlight)}
                                 on:click={() => replayGoal(goals[goals.length - 1])}
                             >↻ Replay goal</button>
                         {/if}
